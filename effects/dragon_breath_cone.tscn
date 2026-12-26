@@ -1,0 +1,549 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/RFVFXController.gd" id="1"]
+[ext_resource type="Texture2D" path="res://assets/sprites/spr_soft_glow.png" id="2"]
+[ext_resource type="Shader" path="res://shaders/rf_vfx_billboard_add_mips.gdshader" id="3"]
+[ext_resource type="Texture2D" path="res://assets/noises/noise_dissolve_burn.png" id="4"]
+[ext_resource type="Texture2D" path="res://assets/noises/noise_fbm_cloud.png" id="5"]
+[ext_resource type="Shader" path="res://shaders/rf_vfx_mesh_add_noise_mips.gdshader" id="6"]
+[ext_resource type="ArrayMesh" path="res://assets/meshes/flame_tongue_curved.obj" id="7"]
+[ext_resource type="Texture2D" path="res://assets/flipbooks/fb_fire_plume_8x8.png" id="8"]
+[ext_resource type="Texture2D" path="res://assets/flipbooks/fb_fire_plume_8x8_mvec.png" id="9"]
+[ext_resource type="Shader" path="res://shaders/rf_vfx_billboard_add.gdshader" id="10"]
+[ext_resource type="Texture2D" path="res://assets/noises/noise_streaks_vertical.png" id="11"]
+[ext_resource type="ArrayMesh" path="res://assets/meshes/vortex_cone_spiral.obj" id="12"]
+[ext_resource type="Texture2D" path="res://assets/flipbooks/fb_smoke_billow_6x6.png" id="13"]
+[ext_resource type="Texture2D" path="res://assets/flipbooks/fb_smoke_billow_6x6_litA.png" id="14"]
+[ext_resource type="Texture2D" path="res://assets/flipbooks/fb_smoke_billow_6x6_litB.png" id="15"]
+[ext_resource type="Shader" path="res://shaders/rf_vfx_6way.gdshader" id="16"]
+
+[sub_resource type="Curve" id="throat_glow_size"]
+min_value = 0
+max_value = 1.14
+_data = [Vector2(0, 0.12), 0.0, 0.0, 1, 1, Vector2(0.38, 0.48), 0.0, 0.0, 1, 1, Vector2(0.7, 1.14), 0.0, 0.0, 1, 1, Vector2(1, 0.72), 0.0, 0.0, 1, 1]
+point_count = 4
+
+[sub_resource type="CurveTexture" id="throat_glow_size_tex"]
+curve = SubResource("throat_glow_size")
+
+[sub_resource type="Gradient" id="throat_glow_color"]
+offsets = PackedFloat32Array(0, 0.19, 0.45, 0.49, 0.72, 0.79, 1)
+colors = PackedColorArray(1, 0.976, 0.898, 0.07, 1, 0.906, 0.671, 0.28533333, 1, 0.64773333, 0.3278, 0.58, 1, 0.608, 0.275, 0.64222222, 0.7746, 0.31053333, 0.1692, 1, 0.706, 0.22, 0.137, 0.75, 0.275, 0.231, 0.267, 0)
+
+[sub_resource type="GradientTexture1D" id="throat_glow_color_tex"]
+gradient = SubResource("throat_glow_color")
+
+[sub_resource type="ParticleProcessMaterial" id="throat_glow_motion"]
+resource_local_to_scene = true
+direction = Vector3(0.99034, 0.13865, 0)
+spread = 38
+gravity = Vector3(0, 0, 0)
+initial_velocity_min = 0
+initial_velocity_max = 0
+damping_min = 0
+damping_max = 0
+scale_min = 1.87
+scale_max = 1.87
+lifetime_randomness = 0.0
+scale_curve = SubResource("throat_glow_size_tex")
+color_ramp = SubResource("throat_glow_color_tex")
+
+[sub_resource type="Curve" id="throat_glow_emit"]
+min_value = 0
+max_value = 4.2
+_data = [Vector2(0, 4.2), 0.0, 0.0, 1, 1, Vector2(0.19, 3.1), 0.0, 0.0, 1, 1, Vector2(0.49, 1.8), 0.0, 0.0, 1, 1, Vector2(0.79, 0.63), 0.0, 0.0, 1, 1, Vector2(1, 0.06), 0.0, 0.0, 1, 1]
+point_count = 5
+
+[sub_resource type="CurveTexture" id="throat_glow_emit_tex"]
+curve = SubResource("throat_glow_emit")
+
+[sub_resource type="ShaderMaterial" id="throat_glow_draw"]
+resource_local_to_scene = true
+shader = ExtResource("3")
+shader_parameter/main_tex = ExtResource("2")
+shader_parameter/main_is_noise = false
+shader_parameter/solid_surface = false
+shader_parameter/facing = 0
+shader_parameter/stretch_factor = 0.3
+shader_parameter/lifetime = 0.46
+shader_parameter/soft_particle_fade = 0
+shader_parameter/emission_curve = SubResource("throat_glow_emit_tex")
+shader_parameter/h_frames = 1
+shader_parameter/v_frames = 1
+shader_parameter/fps = 0
+shader_parameter/sync_to_life = false
+shader_parameter/loop_frames = true
+shader_parameter/random_start_frame = false
+shader_parameter/use_mvec = false
+shader_parameter/flow_strength = 1
+shader_parameter/use_erosion = false
+shader_parameter/uv_scroll = Vector2(0, 0)
+shader_parameter/uv_tile = Vector2(1, 1)
+shader_parameter/erosion_edge_width = 0.06
+shader_parameter/erosion_edge_color = Color(1, 0.81568627, 0.50196078, 1)
+shader_parameter/erosion_edge_intensity = 1
+
+[sub_resource type="QuadMesh" id="throat_glow_mesh"]
+size = Vector2(1, 1)
+
+[sub_resource type="Curve" id="forked_tongues_size"]
+min_value = 0
+max_value = 1.18
+_data = [Vector2(0, 0.32), 0.0, 0.0, 1, 1, Vector2(0.19, 1), 0.0, 0.0, 1, 1, Vector2(0.57, 1.18), 0.0, 0.0, 1, 1, Vector2(1, 0.11), 0.0, 0.0, 1, 1]
+point_count = 4
+
+[sub_resource type="CurveTexture" id="forked_tongues_size_tex"]
+curve = SubResource("forked_tongues_size")
+
+[sub_resource type="Gradient" id="forked_tongues_color"]
+offsets = PackedFloat32Array(0, 0.09, 0.19, 0.47, 0.49, 0.79, 0.82, 1)
+colors = PackedColorArray(1, 0.89, 0.49, 0, 1, 0.76684211, 0.35263158, 0.92, 1, 0.63, 0.2, 0.89368421, 1, 0.35933333, 0.0712, 0.82, 1, 0.34, 0.062, 0.79542857, 0.98, 0.19, 0.027, 0.42685714, 0.96285714, 0.17642857, 0.025714286, 0.39, 0.86, 0.095, 0.018, 0)
+
+[sub_resource type="GradientTexture1D" id="forked_tongues_color_tex"]
+gradient = SubResource("forked_tongues_color")
+
+[sub_resource type="ParticleProcessMaterial" id="forked_tongues_motion"]
+resource_local_to_scene = true
+direction = Vector3(0.99034, 0.13865, 0)
+spread = 29
+gravity = Vector3(0, 0.33, 0)
+initial_velocity_min = 3.3
+initial_velocity_max = 5.25
+damping_min = 0.7
+damping_max = 0.7
+scale_min = 0.79
+scale_max = 1.27
+lifetime_randomness = 0.3522727272727273
+scale_curve = SubResource("forked_tongues_size_tex")
+color_ramp = SubResource("forked_tongues_color_tex")
+emission_shape = 6
+emission_ring_axis = Vector3(0.99034, 0.13865, 0)
+emission_ring_radius = 0.17
+emission_ring_inner_radius = 0
+emission_ring_height = 0.01
+particle_flag_align_y = true
+turbulence_enabled = true
+turbulence_noise_strength = 1.2
+turbulence_noise_scale = 2.17
+turbulence_influence_min = 0.1
+turbulence_influence_max = 0.2
+
+[sub_resource type="Curve" id="forked_tongues_emit"]
+min_value = 0
+max_value = 3.6
+_data = [Vector2(0, 3.6), 0.0, 0.0, 1, 1, Vector2(0.19, 3.1), 0.0, 0.0, 1, 1, Vector2(0.49, 2.25), 0.0, 0.0, 1, 1, Vector2(0.79, 1.45), 0.0, 0.0, 1, 1, Vector2(1, 0.72), 0.0, 0.0, 1, 1]
+point_count = 5
+
+[sub_resource type="CurveTexture" id="forked_tongues_emit_tex"]
+curve = SubResource("forked_tongues_emit")
+
+[sub_resource type="Curve" id="forked_tongues_erosion"]
+min_value = 0
+max_value = 1
+_data = [Vector2(0, 0.045), 0.0, 0.0, 1, 1, Vector2(0.24, 0.11), 0.0, 0.0, 1, 1, Vector2(0.59, 0.25), 0.0, 0.0, 1, 1, Vector2(1, 0.79), 0.0, 0.0, 1, 1]
+point_count = 4
+
+[sub_resource type="CurveTexture" id="forked_tongues_erosion_tex"]
+curve = SubResource("forked_tongues_erosion")
+
+[sub_resource type="ShaderMaterial" id="forked_tongues_draw"]
+resource_local_to_scene = true
+shader = ExtResource("6")
+shader_parameter/main_tex = ExtResource("4")
+shader_parameter/main_is_noise = true
+shader_parameter/solid_surface = false
+shader_parameter/facing = 3
+shader_parameter/stretch_factor = 0.3
+shader_parameter/lifetime = 0.88
+shader_parameter/soft_particle_fade = 0
+shader_parameter/emission_curve = SubResource("forked_tongues_emit_tex")
+shader_parameter/noise_tex = ExtResource("5")
+shader_parameter/h_frames = 1
+shader_parameter/v_frames = 1
+shader_parameter/fps = 0
+shader_parameter/sync_to_life = false
+shader_parameter/loop_frames = true
+shader_parameter/random_start_frame = false
+shader_parameter/use_erosion = true
+shader_parameter/uv_scroll = Vector2(0.17, -1.8)
+shader_parameter/uv_tile = Vector2(1.1, 1.35)
+shader_parameter/erosion_edge_width = 0.115
+shader_parameter/erosion_edge_color = Color(1, 0.58039216, 0.21176471, 1)
+shader_parameter/erosion_edge_intensity = 1.04
+shader_parameter/erosion_curve = SubResource("forked_tongues_erosion_tex")
+shader_parameter/rim_mode = 0
+shader_parameter/mesh_scale = Vector3(1.22, 2.45, 1.17)
+shader_parameter/mesh_rotation = Vector3(0, 0, 0)
+
+[sub_resource type="Curve" id="bellows_fire_size"]
+min_value = 0
+max_value = 1.78
+_data = [Vector2(0, 0.28), 0.0, 0.0, 1, 1, Vector2(0.16, 0.81), 0.0, 0.0, 1, 1, Vector2(0.47, 1.37), 0.0, 0.0, 1, 1, Vector2(0.82, 1.78), 0.0, 0.0, 1, 1, Vector2(1, 1.27), 0.0, 0.0, 1, 1]
+point_count = 5
+
+[sub_resource type="CurveTexture" id="bellows_fire_size_tex"]
+curve = SubResource("bellows_fire_size")
+
+[sub_resource type="Gradient" id="bellows_fire_color"]
+offsets = PackedFloat32Array(0, 0.075, 0.19, 0.39, 0.48, 0.73, 0.76, 1)
+colors = PackedColorArray(1, 0.988, 0.933, 0, 1, 0.96944737, 0.88207895, 0.9, 1, 0.941, 0.804, 0.92190476, 0.97034483, 0.85755172, 0.71503448, 0.96, 0.957, 0.82, 0.675, 0.84882353, 0.74985714, 0.55392857, 0.51339286, 0.54, 0.725, 0.522, 0.494, 0.48, 0.408, 0.392, 0.427, 0)
+
+[sub_resource type="GradientTexture1D" id="bellows_fire_color_tex"]
+gradient = SubResource("bellows_fire_color")
+
+[sub_resource type="ParticleProcessMaterial" id="bellows_fire_motion"]
+resource_local_to_scene = true
+direction = Vector3(0.99034, 0.13865, 0)
+spread = 38
+gravity = Vector3(0, 0.31, 0)
+initial_velocity_min = 3.86
+initial_velocity_max = 6.5
+damping_min = 0.8
+damping_max = 0.8
+scale_min = 1.08
+scale_max = 1.67
+lifetime_randomness = 0.3551401869158879
+scale_curve = SubResource("bellows_fire_size_tex")
+color_ramp = SubResource("bellows_fire_color_tex")
+emission_shape = 6
+emission_ring_axis = Vector3(0.99034, 0.13865, 0)
+emission_ring_radius = 0.21
+emission_ring_inner_radius = 0
+emission_ring_height = 0.01
+anim_offset_max = 1.0
+angular_velocity_min = -16.04281826366305
+angular_velocity_max = 13.750987083139757
+turbulence_enabled = true
+turbulence_noise_strength = 1.64
+turbulence_noise_scale = 1.37
+turbulence_influence_min = 0.1
+turbulence_influence_max = 0.2
+
+[sub_resource type="Curve" id="bellows_fire_emit"]
+min_value = 0
+max_value = 3.3
+_data = [Vector2(0, 3.3), 0.0, 0.0, 1, 1, Vector2(0.19, 2.6), 0.0, 0.0, 1, 1, Vector2(0.48, 1.62), 0.0, 0.0, 1, 1, Vector2(0.76, 0.69), 0.0, 0.0, 1, 1, Vector2(1, 0.08), 0.0, 0.0, 1, 1]
+point_count = 5
+
+[sub_resource type="CurveTexture" id="bellows_fire_emit_tex"]
+curve = SubResource("bellows_fire_emit")
+
+[sub_resource type="ShaderMaterial" id="bellows_fire_draw"]
+resource_local_to_scene = true
+shader = ExtResource("10")
+shader_parameter/main_tex = ExtResource("8")
+shader_parameter/main_is_noise = false
+shader_parameter/solid_surface = false
+shader_parameter/facing = 0
+shader_parameter/stretch_factor = 0.3
+shader_parameter/lifetime = 1.07
+shader_parameter/soft_particle_fade = 0.15
+shader_parameter/emission_curve = SubResource("bellows_fire_emit_tex")
+shader_parameter/mvec_tex = ExtResource("9")
+shader_parameter/h_frames = 8
+shader_parameter/v_frames = 8
+shader_parameter/fps = 42
+shader_parameter/sync_to_life = false
+shader_parameter/loop_frames = true
+shader_parameter/random_start_frame = true
+shader_parameter/use_mvec = true
+shader_parameter/flow_strength = 0.71
+shader_parameter/use_erosion = false
+shader_parameter/uv_scroll = Vector2(0, 0)
+shader_parameter/uv_tile = Vector2(1, 1)
+shader_parameter/erosion_edge_width = 0.06
+shader_parameter/erosion_edge_color = Color(1, 0.81568627, 0.50196078, 1)
+shader_parameter/erosion_edge_intensity = 1
+
+[sub_resource type="QuadMesh" id="bellows_fire_mesh"]
+size = Vector2(1, 1)
+
+[sub_resource type="Curve" id="heat_sheath_size"]
+min_value = 0
+max_value = 1.13
+_data = [Vector2(0, 0.62), 0.0, 0.0, 1, 1, Vector2(0.12, 1.04), 0.0, 0.0, 1, 1, Vector2(0.47, 1.13), 0.0, 0.0, 1, 1, Vector2(0.81, 1.04), 0.0, 0.0, 1, 1, Vector2(1, 0.88), 0.0, 0.0, 1, 1]
+point_count = 5
+
+[sub_resource type="CurveTexture" id="heat_sheath_size_tex"]
+curve = SubResource("heat_sheath_size")
+
+[sub_resource type="Gradient" id="heat_sheath_color"]
+offsets = PackedFloat32Array(0, 0.19, 0.22, 0.5, 0.57, 0.79, 0.85, 1)
+colors = PackedColorArray(1, 0.89, 0.49, 0.019, 1, 0.66545455, 0.23954545, 0.186, 1, 0.63, 0.2, 0.18241935, 1, 0.398, 0.0896, 0.149, 1, 0.34, 0.062, 0.13089655, 0.98428571, 0.22214286, 0.0345, 0.074, 0.98, 0.19, 0.027, 0.052857143, 0.86, 0.095, 0.018, 0)
+
+[sub_resource type="GradientTexture1D" id="heat_sheath_color_tex"]
+gradient = SubResource("heat_sheath_color")
+
+[sub_resource type="ParticleProcessMaterial" id="heat_sheath_motion"]
+resource_local_to_scene = true
+direction = Vector3(0.99034, 0.13865, 0)
+spread = 3
+gravity = Vector3(0, 0, 0)
+initial_velocity_min = 2.75
+initial_velocity_max = 3.35
+damping_min = 0.82
+damping_max = 0.82
+scale_min = 1.1
+scale_max = 1.48
+lifetime_randomness = 0.3114754098360656
+scale_curve = SubResource("heat_sheath_size_tex")
+color_ramp = SubResource("heat_sheath_color_tex")
+particle_flag_align_y = true
+
+[sub_resource type="Curve" id="heat_sheath_emit"]
+min_value = 0
+max_value = 2.25
+_data = [Vector2(0, 2.25), 0.0, 0.0, 1, 1, Vector2(0.22, 2.05), 0.0, 0.0, 1, 1, Vector2(0.57, 1.5), 0.0, 0.0, 1, 1, Vector2(0.85, 0.95), 0.0, 0.0, 1, 1, Vector2(1, 0.46), 0.0, 0.0, 1, 1]
+point_count = 5
+
+[sub_resource type="CurveTexture" id="heat_sheath_emit_tex"]
+curve = SubResource("heat_sheath_emit")
+
+[sub_resource type="Curve" id="heat_sheath_erosion"]
+min_value = 0
+max_value = 1
+_data = [Vector2(0, 0.075), 0.0, 0.0, 1, 1, Vector2(0.32, 0.19), 0.0, 0.0, 1, 1, Vector2(0.67, 0.32), 0.0, 0.0, 1, 1, Vector2(1, 0.81), 0.0, 0.0, 1, 1]
+point_count = 4
+
+[sub_resource type="CurveTexture" id="heat_sheath_erosion_tex"]
+curve = SubResource("heat_sheath_erosion")
+
+[sub_resource type="ShaderMaterial" id="heat_sheath_draw"]
+resource_local_to_scene = true
+shader = ExtResource("6")
+shader_parameter/main_tex = ExtResource("11")
+shader_parameter/main_is_noise = true
+shader_parameter/solid_surface = false
+shader_parameter/facing = 3
+shader_parameter/stretch_factor = 0.3
+shader_parameter/lifetime = 0.61
+shader_parameter/soft_particle_fade = 0
+shader_parameter/emission_curve = SubResource("heat_sheath_emit_tex")
+shader_parameter/noise_tex = ExtResource("5")
+shader_parameter/h_frames = 1
+shader_parameter/v_frames = 1
+shader_parameter/fps = 0
+shader_parameter/sync_to_life = false
+shader_parameter/loop_frames = true
+shader_parameter/random_start_frame = false
+shader_parameter/use_erosion = true
+shader_parameter/uv_scroll = Vector2(0.72, -0.58)
+shader_parameter/uv_tile = Vector2(1.25, 1.15)
+shader_parameter/erosion_edge_width = 0.12
+shader_parameter/erosion_edge_color = Color(1, 0.6745098, 0.31372549, 1)
+shader_parameter/erosion_edge_intensity = 0.62
+shader_parameter/erosion_curve = SubResource("heat_sheath_erosion_tex")
+shader_parameter/rim_mode = 0
+shader_parameter/mesh_scale = Vector3(1.54, 1.8, 1.54)
+shader_parameter/mesh_rotation = Vector3(0, 0, 0)
+
+[sub_resource type="Curve" id="smoke_lobes_size"]
+min_value = 0
+max_value = 2
+_data = [Vector2(0, 0.37), 0.0, 0.0, 1, 1, Vector2(0.18, 0.74), 0.0, 0.0, 1, 1, Vector2(0.55, 1.34), 0.0, 0.0, 1, 1, Vector2(1, 2), 0.0, 0.0, 1, 1]
+point_count = 4
+
+[sub_resource type="CurveTexture" id="smoke_lobes_size_tex"]
+curve = SubResource("smoke_lobes_size")
+
+[sub_resource type="Gradient" id="smoke_lobes_color"]
+offsets = PackedFloat32Array(0, 0.21, 0.22, 0.39, 0.57, 0.58, 0.81, 1)
+colors = PackedColorArray(0.51, 0.388, 0.302, 0, 0.32672727, 0.26104545, 0.24568182, 0.07, 0.318, 0.255, 0.243, 0.095555556, 0.28157143, 0.24917143, 0.25854286, 0.53, 0.243, 0.243, 0.275, 0.71, 0.24793023, 0.2482093, 0.28046512, 0.72, 0.36132558, 0.36802326, 0.40616279, 0.39, 0.455, 0.467, 0.51, 0)
+
+[sub_resource type="GradientTexture1D" id="smoke_lobes_color_tex"]
+gradient = SubResource("smoke_lobes_color")
+
+[sub_resource type="ParticleProcessMaterial" id="smoke_lobes_motion"]
+resource_local_to_scene = true
+direction = Vector3(0.99034, 0.13865, 0)
+spread = 45
+gravity = Vector3(0, 0.84, 0)
+initial_velocity_min = 2.86
+initial_velocity_max = 4.75
+damping_min = 0.95
+damping_max = 0.95
+scale_min = 1
+scale_max = 1.53
+lifetime_randomness = 0.37628865979381443
+scale_curve = SubResource("smoke_lobes_size_tex")
+color_ramp = SubResource("smoke_lobes_color_tex")
+emission_shape = 6
+emission_ring_axis = Vector3(0.99034, 0.13865, 0)
+emission_ring_radius = 0.29
+emission_ring_inner_radius = 0
+emission_ring_height = 0.01
+anim_offset_max = 1.0
+angular_velocity_min = -29.220847551671984
+angular_velocity_max = 35.52338329811104
+turbulence_enabled = true
+turbulence_noise_strength = 0.89
+turbulence_noise_scale = 1.56
+turbulence_influence_min = 0.1
+turbulence_influence_max = 0.2
+
+[sub_resource type="Curve" id="smoke_lobes_emit"]
+min_value = 0
+max_value = 1
+_data = [Vector2(0, 0.5), 0.0, 0.0, 1, 1, Vector2(0.22, 0.14), 0.0, 0.0, 1, 1, Vector2(0.57, 0.02), 0.0, 0.0, 1, 1, Vector2(1, 0), 0.0, 0.0, 1, 1]
+point_count = 4
+
+[sub_resource type="CurveTexture" id="smoke_lobes_emit_tex"]
+curve = SubResource("smoke_lobes_emit")
+
+[sub_resource type="ShaderMaterial" id="smoke_lobes_draw"]
+resource_local_to_scene = true
+shader = ExtResource("16")
+shader_parameter/main_tex = ExtResource("13")
+shader_parameter/main_is_noise = false
+shader_parameter/solid_surface = false
+shader_parameter/facing = 0
+shader_parameter/stretch_factor = 0.3
+shader_parameter/lifetime = 1.94
+shader_parameter/soft_particle_fade = 0.26
+shader_parameter/emission_curve = SubResource("smoke_lobes_emit_tex")
+shader_parameter/lightmap_a = ExtResource("14")
+shader_parameter/lightmap_b = ExtResource("15")
+shader_parameter/h_frames = 6
+shader_parameter/v_frames = 6
+shader_parameter/fps = 19
+shader_parameter/sync_to_life = false
+shader_parameter/loop_frames = true
+shader_parameter/random_start_frame = true
+
+[sub_resource type="QuadMesh" id="smoke_lobes_mesh"]
+size = Vector2(1, 1)
+
+[node name="dragon_breath_cone" type="Node3D"]
+script = ExtResource("1")
+tint_color = Color(1, 0.81568627, 0.54117647, 1)
+secondary_color = Color(1, 0.70980392, 0.46666667, 1)
+direction = Vector3(0.99034, 0.13865, 0)
+authored_direction = Vector3(0.99034, 0.13865, 0)
+duration = 3.35
+loop_playback = false
+intensity = 1.32
+scale_multiplier = 1
+burst_multiplier = 1
+speed_multiplier = 1
+gravity_multiplier = 1
+emission_rate_multiplier = 1
+
+[node name="throat_glow" type="GPUParticles3D" parent="."]
+emitting = false
+amount = 1
+lifetime = 0.46
+position = Vector3(0, 1.01, 0)
+local_coords = true
+visibility_aabb = AABB(-64, -64, -64, 128, 128, 128)
+process_material = SubResource("throat_glow_motion")
+material_override = SubResource("throat_glow_draw")
+draw_pass_1 = SubResource("throat_glow_mesh")
+metadata/axis = Vector3(0.99034, 0.13865, 0)
+metadata/inherit_direction = true
+metadata/spread = 38
+metadata/speed_min = 0
+metadata/speed_max = 0
+metadata/gravity = 0
+metadata/tint_role = "mixed"
+metadata/delay = 0
+metadata/rate = 0
+metadata/capacity = 1
+metadata/end = 0.05
+metadata/bursts = PackedFloat32Array(0, 1)
+metadata/trigger_count = 1
+
+[node name="forked_tongues" type="GPUParticles3D" parent="."]
+emitting = false
+amount = 12
+lifetime = 0.88
+position = Vector3(0, 1.01, 0)
+local_coords = true
+visibility_aabb = AABB(-64, -64, -64, 128, 128, 128)
+process_material = SubResource("forked_tongues_motion")
+material_override = SubResource("forked_tongues_draw")
+draw_pass_1 = ExtResource("7")
+metadata/axis = Vector3(0.99034, 0.13865, 0)
+metadata/inherit_direction = true
+metadata/spread = 29
+metadata/speed_min = 3.3
+metadata/speed_max = 5.25
+metadata/gravity = 0.33
+metadata/tint_role = "primary"
+metadata/delay = 0.17
+metadata/rate = 7
+metadata/capacity = 12
+metadata/end = 1.15
+metadata/bursts = PackedFloat32Array(0.17, 3, 0.51, 3, 0.89, 4)
+metadata/trigger_count = 3
+
+[node name="bellows_fire" type="GPUParticles3D" parent="."]
+emitting = false
+amount = 39
+lifetime = 1.07
+position = Vector3(0, 1.01, 0)
+local_coords = true
+visibility_aabb = AABB(-64, -64, -64, 128, 128, 128)
+process_material = SubResource("bellows_fire_motion")
+material_override = SubResource("bellows_fire_draw")
+draw_pass_1 = SubResource("bellows_fire_mesh")
+metadata/axis = Vector3(0.99034, 0.13865, 0)
+metadata/inherit_direction = true
+metadata/spread = 38
+metadata/speed_min = 3.86
+metadata/speed_max = 6.5
+metadata/gravity = 0.31
+metadata/tint_role = "primary"
+metadata/delay = 0.19
+metadata/rate = 26
+metadata/capacity = 39
+metadata/end = 1.17
+metadata/bursts = PackedFloat32Array(0.19, 6, 0.53, 8, 0.91, 7)
+metadata/trigger_count = 6
+
+[node name="heat_sheath" type="GPUParticles3D" parent="."]
+emitting = false
+amount = 3
+lifetime = 0.61
+position = Vector3(0, 1.01, 0)
+local_coords = true
+visibility_aabb = AABB(-64, -64, -64, 128, 128, 128)
+process_material = SubResource("heat_sheath_motion")
+material_override = SubResource("heat_sheath_draw")
+draw_pass_1 = ExtResource("12")
+metadata/axis = Vector3(0.99034, 0.13865, 0)
+metadata/inherit_direction = true
+metadata/spread = 3
+metadata/speed_min = 2.75
+metadata/speed_max = 3.35
+metadata/gravity = 0
+metadata/tint_role = "secondary"
+metadata/delay = 0.19
+metadata/rate = 0
+metadata/capacity = 3
+metadata/end = 0.9550000000000001
+metadata/bursts = PackedFloat32Array(0.19, 1, 0.53, 1, 0.91, 1)
+metadata/trigger_count = 1
+
+[node name="smoke_lobes" type="GPUParticles3D" parent="."]
+emitting = false
+amount = 21
+lifetime = 1.94
+position = Vector3(0, 1.02, 0)
+local_coords = true
+visibility_aabb = AABB(-64, -64, -64, 128, 128, 128)
+process_material = SubResource("smoke_lobes_motion")
+material_override = SubResource("smoke_lobes_draw")
+draw_pass_1 = SubResource("smoke_lobes_mesh")
+metadata/axis = Vector3(0.99034, 0.13865, 0)
+metadata/inherit_direction = true
+metadata/spread = 45
+metadata/speed_min = 2.86
+metadata/speed_max = 4.75
+metadata/gravity = 0.84
+metadata/tint_role = "neutral"
+metadata/delay = 0.31
+metadata/rate = 9
+metadata/capacity = 21
+metadata/end = 1.28
+metadata/bursts = PackedFloat32Array(0.31, 3, 0.69, 2, 1.07, 3)
+metadata/trigger_count = 3
