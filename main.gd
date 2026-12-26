@@ -1,7 +1,8 @@
 extends Node3D
-## Tamer of Storms — main scene bootstrap.
-## Builds the spawn island, village, egg podiums and sky in code,
-## mirroring the browser prototype.
+## RIFTWINGS — main scene bootstrap (PC + Mac first, Godot 4.8).
+## Builds the Shattered Cliffs arena, egg podiums and sky in code.
+## Sprint 3 systems live at the end of this file; Sprint 2 split is still pending;
+## see docs/RIFTWINGS_FIX_PLAN.md.
 
 const ISLAND_RADIUS := 150.0
 const GRASS_BASE := Color(0.38, 0.76, 0.22)  # terrain = grass base: no seam
@@ -17,11 +18,9 @@ var mouse_captured := false
 var eggs: Array = []
 var colliders: Array = []
 var sun_light: DirectionalLight3D
-var lightning_t := 0.0
 var landing := false
 var roll_t := -1.0
 var egg_names := ["Verdant Wyrm", "Tide Serpent", "Ember Drake"]
-var egg_colors := [Color(0.29, 0.87, 0.5), Color(0.22, 0.74, 0.97), Color(0.98, 0.57, 0.24)]
 var dragon: Node3D
 var dragon_type := -1
 var riding := false
@@ -42,22 +41,110 @@ var dragon_xp := 0
 var xp_label: Label
 var xp_bar: ProgressBar
 var level_flash_t := 0.0
+var breath_layers: Array = []
+var breath_light: OmniLight3D
+var hp_label: Label
+var heat_bar: ProgressBar
+var fps_label: Label
+var pause_label: Label
+var paused := false
+var show_fps := false
+var breath_heat := 0.0  # 0..1, overheats at 1.0
+var breath_overheated := false
+var boundary_warned := false
+var quality := 1  # 0 Low, 1 Medium, 2 High (saved in user://settings.cfg)
+var env_res: Environment
+const OBJECTIVES := [
+	"Repair the Sky Anchor (follow the marker, hold E)",
+	"Hatch your dragon from an egg (E)",
+	"Mount Veyra and take off (E, then Space)",
+	"Destroy the 3 Covenant turrets with breath (hold LMB)",
+	"Land and disable the restraint machine (hold E)",
+	"Mount Veyra and fly through the escape ring",
+]
+var started := false
+var objective_index := 0
+var objective_label: Label
+var objective_marker: MeshInstance3D
+var player_hp := 100.0
+var dragon_hp := 100.0
+var checkpoint := Vector3(0, 1.2, 24)
+var companion_mode := "stay"  # follow / stay / call (keys 1/2/3)
+var call_target := Vector3.ZERO
+var anchor_pos := Vector3(18, 0, 18)
+var anchor_repaired := false
+var anchor_progress := 0.0
+var anchor_crystal_mat: StandardMaterial3D
+var anchor_light: OmniLight3D
+var anchor_beam: MeshInstance3D
+var machine_pos := Vector3(-55, 0, -40)
+var machine_disabled := false
+var machine_progress := 0.0
+var machine_crystal_mat: StandardMaterial3D
+var ring_pos := Vector3(0, 38, -125)
+var ring_node: MeshInstance3D
+var turrets: Array = []
+var projectiles: Array = []
+var title_overlay: Control
+var pause_buttons: VBoxContainer
+var continue_button: Button
 
 func _ready() -> void:
+	seed(20261227)  # same island layout every run; bugs stay reproducible
+	process_mode = Node.PROCESS_MODE_ALWAYS  # so Esc/F2/F3 work while paused
+	_load_settings()
 	_build_sky()
 	_build_distant_mountains()
 	_build_grass_blades()
 	_build_grass_clumps()
 	_build_clouds()
 	_build_island()
-	# open-field rework 26 Dec: all buildings removed for now
 	_build_eggs()
-	# second island removed 26 Dec - focus first island
 	_build_knight()
 	_build_animals()
+	_build_slice()
 	_build_ui()
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	mouse_captured = true
+	_build_title()
+	_update_objective_hud()
+	_update_hp_hud()
+	_place_camera(knight.position + Vector3(0, 3.4, 0), Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * 14.0 + Vector3(0, 2, 0))
+	# Wait on the title screen until New Game / Continue
+	paused = true
+	get_tree().paused = true
+	mouse_captured = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _quality_name() -> String:
+	return ["Low", "Medium", "High"][quality]
+
+func _load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load("user://settings.cfg") == OK:
+		quality = clampi(int(cfg.get_value("video", "quality", 1)), 0, 2)
+		show_fps = bool(cfg.get_value("video", "show_fps", false))
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("video", "quality", quality)
+	cfg.set_value("video", "show_fps", show_fps)
+	cfg.save("user://settings.cfg")
+
+func _apply_quality_live() -> void:
+	# Environment/shadow changes apply immediately; grass density needs a restart.
+	if sun_light:
+		sun_light.directional_shadow_max_distance = [140.0, 220.0, 300.0][quality]
+	if env_res:
+		env_res.volumetric_fog_enabled = quality >= 1
+		env_res.ssao_enabled = quality >= 1
+		env_res.ssil_enabled = quality >= 2
+		env_res.glow_enabled = quality >= 1
+
+func _cycle_quality() -> void:
+	quality = (quality + 1) % 3
+	_save_settings()
+	_apply_quality_live()
+	if toast:
+		toast.text = "Quality: %s (grass density applies on restart)" % _quality_name()
 
 func _mat(color: Color, roughness := 0.95) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -107,7 +194,7 @@ func _build_sky() -> void:
 	sun.light_energy = 1.2
 	sun.light_color = Color(1.0, 0.97, 0.9)  # white-warm daylight
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 300.0
+	sun.directional_shadow_max_distance = [140.0, 220.0, 300.0][quality]
 	sun.shadow_bias = 0.03
 	sun.shadow_blur = 1.4
 	sun.shadow_opacity = 0.65
@@ -134,7 +221,7 @@ func _build_sky() -> void:
 	e.fog_density = 0.0007
 	e.fog_sky_affect = 0.55
 	e.fog_sun_scatter = 0.15
-	e.volumetric_fog_enabled = true
+	e.volumetric_fog_enabled = quality >= 1
 	e.volumetric_fog_density = 0.002
 	e.volumetric_fog_albedo = Color(0.85, 0.92, 1.0)
 	e.volumetric_fog_length = 420.0
@@ -143,18 +230,18 @@ func _build_sky() -> void:
 	e.tonemap_exposure = 1.05  # very bright, BOTW
 	e.ambient_light_energy = 0.75
 	e.ambient_light_sky_contribution = 0.65
-	e.glow_enabled = true
+	e.glow_enabled = quality >= 1
 	e.glow_strength = 0.7
 	e.glow_bloom = 0.08
 	e.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	e.glow_intensity = 0.9
 	e.glow_hdr_threshold = 0.85
-	e.ssao_enabled = true
+	e.ssao_enabled = quality >= 1
 	e.ssao_radius = 3.0
 	e.ssao_intensity = 1.1
 	e.ssao_power = 1.25
 	e.ssao_light_affect = 0.55
-	e.ssil_enabled = true
+	e.ssil_enabled = quality >= 2
 	e.ssil_radius = 8.0
 	e.ssil_intensity = 0.55
 	e.adjustment_enabled = true
@@ -162,6 +249,7 @@ func _build_sky() -> void:
 	e.adjustment_contrast = 1.0
 	e.adjustment_saturation = 1.05  # vivid lime
 	env.environment = e
+	env_res = e
 	add_child(env)
 
 func _place_model(path: String, pos: Vector3, rot_y: float, sc: float, collide := Vector3.ZERO, lift := 0.0) -> Node3D:
@@ -178,8 +266,6 @@ func _place_model(path: String, pos: Vector3, rot_y: float, sc: float, collide :
 	m.scale = Vector3.ONE * sc
 	add_child(m)
 	_enable_shadows(m)
-	if path.contains("V_"):
-		_grain(m)
 	if collide != Vector3.ZERO:
 		var body := StaticBody3D.new()
 		var shape := CollisionShape3D.new()
@@ -199,28 +285,6 @@ func _enable_shadows(node: Node) -> void:
 		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	for c in node.get_children():
 		_enable_shadows(c)
-
-func _grain(node: Node) -> void:
-	if node is MeshInstance3D:
-		var mi := node as MeshInstance3D
-		for i in mi.mesh.get_surface_count():
-			var mat = mi.get_surface_override_material(i)
-			if mat == null:
-				mat = mi.mesh.surface_get_material(i)
-			if mat is StandardMaterial3D:
-				var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-				dup.albedo_texture = load("res://textures/medieval.png")
-				dup.uv1_triplanar = true
-				dup.uv1_scale = Vector3(0.1, 0.1, 0.1)
-				dup.albedo_color = dup.albedo_color * Color(0.92, 0.76, 0.58)
-				dup.normal_enabled = true
-				dup.normal_texture = load("res://textures/medieval.png")
-				dup.normal_scale = 0.25
-				dup.roughness = 0.92
-				mi.set_surface_override_material(i, dup)
-	for child in node.get_children():
-		_grain(child)
-
 
 func _build_clouds() -> void:
 	var scene: PackedScene = load("res://models/R_cumulus-cloud.glb")
@@ -451,162 +515,6 @@ func _build_island() -> void:
 		if bush:
 			_tint_bush(bush)
 
-func _tree(pos: Vector3) -> void:
-	var tree := Node3D.new()
-	tree.position = pos
-	add_child(tree)
-	_cylinder(tree, 0.55, 4.4, Vector3(0, 2.2, 0), Color(0.42, 0.29, 0.18))
-	var crown := MeshInstance3D.new()
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.1
-	cone.bottom_radius = randf_range(3.0, 4.4)
-	cone.height = randf_range(8.0, 11.0)
-	cone.radial_segments = 10
-	cone.material = _mat(Color(0.16, 0.48, 0.27))
-	crown.mesh = cone
-	crown.position = Vector3(0, 4.4 + cone.height * 0.42, 0)
-	tree.add_child(crown)
-
-const ISLE2 := Vector3(300, 0, -220)
-const ISLE2_R := 58.0
-var wild_dragon: Node3D
-var wild_tamed := false
-var wild_hp := 100.0
-var player_hp := 100.0
-var hp_label: Label
-var wild_breath: GPUParticles3D
-var wild_breath_t := 0.0
-var wild_label: Label3D
-var breath: GPUParticles3D
-var breath_layers: Array = []
-var breath_light: OmniLight3D
-var breath_cone: MeshInstance3D
-var feed_count := 0
-
-func _build_second_island() -> void:
-	var top := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = ISLE2_R
-	cyl.bottom_radius = ISLE2_R * 0.82
-	cyl.height = 5.0
-	cyl.radial_segments = 40
-	var gm := StandardMaterial3D.new()
-	gm.albedo_texture = load("res://textures/grass_color.jpg")
-	gm.albedo_color = Color(0.5, 0.62, 0.62)
-	gm.uv1_scale = Vector3(9, 9, 9)
-	gm.roughness = 0.95
-	cyl.material = gm
-	top.mesh = cyl
-	top.position = ISLE2 + Vector3(0, -2.5, 0)
-	add_child(top)
-	var ground := StaticBody3D.new()
-	var gshape := CollisionShape3D.new()
-	var gcyl := CylinderShape3D.new()
-	gcyl.radius = ISLE2_R
-	gcyl.height = 5.0
-	gshape.shape = gcyl
-	ground.add_child(gshape)
-	ground.position = top.position
-	add_child(ground)
-	var rock := MeshInstance3D.new()
-	var cone := CylinderMesh.new()
-	cone.top_radius = ISLE2_R * 0.82
-	cone.bottom_radius = 0.5
-	cone.height = ISLE2_R * 1.5
-	cone.radial_segments = 20
-	var rm := StandardMaterial3D.new()
-	rm.albedo_texture = load("res://textures/rock.png")
-	rm.uv1_scale = Vector3(8, 5, 8)
-	rm.roughness = 0.95
-	cone.material = rm
-	rock.mesh = cone
-	rock.position = ISLE2 + Vector3(0, -5.0 - ISLE2_R * 0.75, 0)
-	add_child(rock)
-	for i in 26:
-		var a := randf() * TAU
-		var d := ISLE2_R * randf_range(0.45, 0.82)
-		var pos := ISLE2 + Vector3(cos(a) * d, 0, sin(a) * d)
-		if i % 2 == 0:
-			var ts := randf_range(6.5, 8.5)
-			_place_model("res://models/R_tall-green-pine-tree.glb", pos, randf() * TAU, ts, Vector3(1.6, 6, 1.6), ts * 0.95)
-		else:
-			var rs := randf_range(2.2, 3.8)
-			_place_model("res://models/R_grey-rock.glb", pos, randf() * TAU, rs, Vector3(6, 5, 6), rs * 0.65)
-	var scene: PackedScene = load("res://models/Dragon2.glb")
-	wild_dragon = Node3D.new()
-	wild_dragon.position = ISLE2 + Vector3(0, 0.2, 0)
-	var model: Node3D = scene.instantiate()
-	model.scale = Vector3.ONE * 1.9
-	model.rotation.y = PI
-	model.rotation.x = -0.32
-	wild_dragon.add_child(model)
-	add_child(wild_dragon)
-	wild_label = Label3D.new()
-	wild_label.position = Vector3(0, 11, 0)
-	wild_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	wild_label.font_size = 96
-	wild_label.modulate = Color(1, 0.45, 0.4)
-	wild_label.outline_size = 12
-	wild_label.text = "Wild Dragon  HP 100"
-	wild_dragon.add_child(wild_label)
-	wild_breath = GPUParticles3D.new()
-	wild_breath.amount = 160
-	wild_breath.lifetime = 0.9
-	wild_breath.emitting = false
-	wild_breath.position = Vector3(0, 4.2, -8.5)
-	var wpm := ParticleProcessMaterial.new()
-	wpm.direction = Vector3(0, 0.1, -1)
-	wpm.spread = 7.0
-	wpm.initial_velocity_min = 26.0
-	wpm.initial_velocity_max = 36.0
-	wpm.gravity = Vector3(0, 2, 0)
-	wpm.scale_min = 0.7
-	wpm.scale_max = 1.4
-	wild_breath.process_material = wpm
-	var wq := QuadMesh.new()
-	wq.size = Vector2(3.4, 3.4)
-	var wm := StandardMaterial3D.new()
-	wm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	wm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	wm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	wm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	wm.particles_anim_h_frames = 8
-	wm.particles_anim_v_frames = 8
-	wm.albedo_texture = load("res://assets/flipbooks/fb_fire_plume_8x8.png")
-	wm.albedo_color = Color(0.9, 0.6, 0.38, 0.38)
-	wq.material = wm
-	wild_breath.draw_pass_1 = wq
-	wild_dragon.add_child(wild_breath)
-	_play(_find_anim(model), "idle")
-
-
-func _build_village() -> void:
-	_place_model("res://models/R_medieval-timber-frame-house.glb", Vector3(-24, 0, -14), 0.4, 7.0, Vector3(10, 13, 10), 6.65)
-	_place_model("res://models/R_german-half-timbered-house.glb", Vector3(24, 0, -26), -0.5, 8.0, Vector3(9, 15, 9), 7.6)
-	_place_model("res://models/R_english-stone-cottage.glb", Vector3(-14, 0, 26), 2.6, 6.5, Vector3(12, 12, 10), 6.2)
-	_place_model("res://models/R_tudor-style-house.glb", Vector3(30, 0, 16), 1.2, 7.5, Vector3(14, 14, 12), 7.1)
-	_place_model("res://models/R_thatched-cottage.glb", Vector3(-34, 0, 10), 1.8, 6.2, Vector3(11, 12, 10), 5.9)
-	_place_model("res://models/R_stone-round-tower.glb", Vector3(20, 0, -12), 0.3, 12.0, Vector3(13, 23, 13), 11.4)
-	var plaza := _cylinder(self, 13, 0.25, Vector3(0, 0.12, 0), Color(0.8, 0.73, 0.54))
-	var cm := StandardMaterial3D.new()
-	cm.albedo_texture = load("res://textures/cobble.png")
-	cm.uv1_triplanar = true
-	cm.uv1_scale = Vector3(0.25, 0.25, 0.25)
-	cm.roughness = 0.95
-	(plaza.mesh as CylinderMesh).material = cm
-	_place_model("res://models/R_medieval-stone-well.glb", Vector3(0, 0, 0), 0.0, 3.0, Vector3(5, 6, 5), 2.85)
-	_place_model("res://models/R_cottage.glb", Vector3(-58, 0, -34), 0.9, 6.5, Vector3(11, 12, 9), 6.2)
-	_place_model("res://models/R_tavern.glb", Vector3(56, 0, -40), -0.8, 7.2, Vector3(11, 14, 9), 6.85)
-	_place_model("res://models/R_barn.glb", Vector3(-62, 0, 30), 1.9, 7.0, Vector3(13, 12, 13), 5.9)
-	_place_model("res://models/R_farmhouse.glb", Vector3(60, 0, 38), 2.4, 7.0, Vector3(14, 10, 13), 4.6)
-	_place_model("res://models/R_wooden-cabin.glb", Vector3(-30, 0, -62), 0.2, 6.2, Vector3(12, 10, 10), 4.9)
-	_place_model("res://models/R_blacksmith.glb", Vector3(34, 0, 64), 3.0, 7.0, Vector3(12, 13, 7), 6.6)
-	_place_model("res://models/R_wizard-tower.glb", Vector3(-70, 0, -8), 0.0, 10.0, Vector3(8, 19, 6), 9.5)
-	_place_model("res://models/R_windmill.glb", Vector3(86, 0, -34), -0.6, 8.5, Vector3(10, 16, 8), 8.1)
-	_place_model("res://models/R_lighthouse.glb", Vector3(96, 0, 74), 0.0, 11.0, Vector3(7, 20, 7), 10.4)
-	_place_model("res://models/R_medieval-inn.glb", Vector3(-44, 0, 52), 0.7, 7.0, Vector3(13, 12, 13), 0.0)
-	_place_model("res://models/V_Gatehouse.glb", Vector3(0, 0, 128), 0.0, 3.2, Vector3(13, 20, 11))
-
 func _build_eggs() -> void:
 	var colors := [Color(0.29, 0.87, 0.5), Color(0.22, 0.74, 0.97), Color(0.98, 0.57, 0.24)]
 	for i in 3:
@@ -693,8 +601,19 @@ func _build_ui() -> void:
 	hp_label.position = Vector2(24, 24)
 	hp_label.add_theme_font_size_override("font_size", 30)
 	hp_label.add_theme_color_override("font_color", Color(1, 0.55, 0.5))
-	hp_label.text = "❤ HP 100"
+	hp_label.text = "Skykeeper HP 100    Veyra HP 100"
 	layer.add_child(hp_label)
+	objective_label = Label.new()
+	objective_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	objective_label.position = Vector2(-500, 108)
+	objective_label.size = Vector2(1000, 36)
+	objective_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	objective_label.add_theme_font_size_override("font_size", 24)
+	objective_label.add_theme_color_override("font_color", Color(0.85, 0.95, 1.0))
+	objective_label.add_theme_color_override("font_shadow_color", Color.BLACK)
+	objective_label.add_theme_constant_override("shadow_offset_x", 2)
+	objective_label.add_theme_constant_override("shadow_offset_y", 2)
+	layer.add_child(objective_label)
 	xp_label = Label.new()
 	xp_label.position = Vector2(24, 64)
 	xp_label.add_theme_font_size_override("font_size", 28)
@@ -710,8 +629,50 @@ func _build_ui() -> void:
 	xp_bar.max_value = 50
 	xp_bar.show_percentage = false
 	layer.add_child(xp_bar)
+	heat_bar = ProgressBar.new()
+	heat_bar.position = Vector2(24, 130)
+	heat_bar.size = Vector2(280, 14)
+	heat_bar.min_value = 0
+	heat_bar.max_value = 100
+	heat_bar.show_percentage = false
+	layer.add_child(heat_bar)
+	fps_label = Label.new()
+	fps_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	fps_label.position = Vector2(-220, 24)
+	fps_label.size = Vector2(196, 36)
+	fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	fps_label.add_theme_font_size_override("font_size", 24)
+	fps_label.add_theme_color_override("font_shadow_color", Color.BLACK)
+	fps_label.visible = show_fps
+	layer.add_child(fps_label)
+	pause_label = Label.new()
+	pause_label.set_anchors_preset(Control.PRESET_CENTER)
+	pause_label.position = Vector2(-400, -60)
+	pause_label.size = Vector2(800, 120)
+	pause_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pause_label.add_theme_font_size_override("font_size", 34)
+	pause_label.add_theme_color_override("font_shadow_color", Color.BLACK)
+	pause_label.text = "PAUSED\nEsc resume · F2 quality · F3 FPS"
+	pause_label.visible = false
+	layer.add_child(pause_label)
+	pause_buttons = VBoxContainer.new()
+	pause_buttons.set_anchors_preset(Control.PRESET_CENTER)
+	pause_buttons.position = Vector2(-160, 40)
+	pause_buttons.size = Vector2(320, 190)
+	pause_buttons.add_theme_constant_override("separation", 12)
+	pause_buttons.visible = false
+	layer.add_child(pause_buttons)
+	var resume_btn := _make_button("Resume")
+	resume_btn.pressed.connect(_on_resume_pressed)
+	pause_buttons.add_child(resume_btn)
+	var save_btn := _make_button("Save")
+	save_btn.pressed.connect(_on_save_pressed)
+	pause_buttons.add_child(save_btn)
+	var quit_btn := _make_button("Save & Quit")
+	quit_btn.pressed.connect(_on_quit)
+	pause_buttons.add_child(quit_btn)
 	_update_xp_hud()
-	toast.text = "Walk to an egg and press E to hatch your dragon"
+	toast.text = "Welcome to RIFTWINGS"
 
 func _nearest_egg() -> Dictionary:
 	var best := {}
@@ -724,14 +685,16 @@ func _nearest_egg() -> Dictionary:
 	return best
 
 func _hatch(e: Dictionary) -> void:
-	dragon_type = e.type
 	for egg in eggs:
 		egg.node.visible = false
-	var away: Vector3 = (e.pos - knight.position)
-	away.y = 0
-	away = away.normalized() if away.length() > 0.1 else Vector3.FORWARD
+	_spawn_dragon(int(e.type), e.pos + Vector3(0, 3.4, 0))
+	toast.text = "Your " + egg_names[dragon_type] + " hatched! Press E to mount"
+
+func _spawn_dragon(type: int, pos: Vector3) -> void:
+	dragon_type = type
+	companion_mode = "stay"
 	dragon = Node3D.new()
-	dragon.position = e.pos + Vector3(0, 3.4, 0)
+	dragon.position = pos
 	add_child(dragon)
 	var scene: PackedScene = load("res://models/Dragon2.glb")
 	if scene:
@@ -750,7 +713,7 @@ func _hatch(e: Dictionary) -> void:
 		_play(dragon_anim, "idle")
 	dragon.look_at(Vector3(knight.position.x, dragon.position.y, knight.position.z), Vector3.UP)
 	saddle = Node3D.new()
-	saddle.visible = false
+	saddle.visible = true
 	add_child(saddle)
 	var saddle_scene: PackedScene = load("res://models/Saddle.glb")
 	if saddle_scene:
@@ -805,22 +768,6 @@ func _hatch(e: Dictionary) -> void:
 	dragon.add_child(breath_light)
 	_apply_dragon_level()
 	_update_xp_hud()
-	toast.text = "Your " + egg_names[dragon_type] + " hatched! Press E to mount"
-
-func _collect_particles(node: Node) -> void:
-	if node is GPUParticles3D:
-		node.emitting = false
-		breath_layers.append(node)
-		var tints := [Color(0.35, 1.0, 0.45), Color(0.35, 0.65, 1.0), Color(1, 1, 1)]
-		for i in node.draw_passes:
-			var m: Material = node.draw_pass_1.surface_get_material(0) if i == 0 else null
-			if m is ShaderMaterial:
-				var d: ShaderMaterial = m.duplicate()
-				d.set_shader_parameter("tint_color", tints[dragon_type])
-				node.draw_pass_1 = node.draw_pass_1.duplicate()
-				node.draw_pass_1.surface_set_material(0, d)
-	for child in node.get_children():
-		_collect_particles(child)
 
 func _find_anim(node: Node) -> AnimationPlayer:
 	if node is AnimationPlayer:
@@ -875,15 +822,6 @@ func _play(player: AnimationPlayer, clip: String, speed := 1.0) -> void:
 			player.play(clip_name)
 			return
 
-func _saddle_part(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> void:
-	var mi := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mesh.material = _mat(color, 0.8)
-	mi.mesh = mesh
-	mi.position = pos
-	parent.add_child(mi)
-
 func _element_tint(node: Node) -> void:
 	var cols := [Color(0.55, 0.95, 0.6), Color(0.55, 0.8, 1.1), Color(1.25, 0.7, 0.55)]
 	if node is MeshInstance3D:
@@ -904,39 +842,62 @@ func _element_tint(node: Node) -> void:
 		_element_tint(child)
 
 
-func _tint(node: Node, color: Color) -> void:
-	if node is MeshInstance3D:
-		var names := ["grass", "water", "fire"]
-		var tex: Texture2D = load("res://textures/scales_" + names[dragon_type] + ".png")
-		var m := StandardMaterial3D.new()
-		m.albedo_texture = tex
-		m.albedo_color = Color(1.15, 1.15, 1.15)
-		m.uv1_scale = Vector3(6, 6, 6)
-		m.roughness = 0.55
-		m.metallic = 0.08
-		m.normal_enabled = true
-		m.normal_texture = tex
-		m.normal_scale = 0.6
-		node.material_override = m
-	for child in node.get_children():
-		_tint(child, color)
+func _dismount() -> void:
+	riding = false
+	landing = false
+	_play(dragon_anim, "idle")
+	_reset_pose()
+	knight_state = "Idle"
+	_play(knight_anim, "Idle")
+	var side := Vector3(cos(yaw), 0, -sin(yaw)) * 4.5
+	knight.position = dragon.position + side
+	knight.position.y = _terrain_h(knight.position.x, knight.position.z) + 1.0
+	velocity_y = 0.0
+	toast.text = "Dismounted — press E near your dragon to mount"
+
+func _set_paused(value: bool) -> void:
+	paused = value
+	get_tree().paused = paused
+	if pause_label:
+		pause_label.visible = paused
+	if pause_buttons:
+		pause_buttons.visible = paused
+	mouse_captured = not paused
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if mouse_captured else Input.MOUSE_MODE_VISIBLE
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and mouse_captured:
+	if event is InputEventMouseMotion and mouse_captured and not paused:
 		yaw -= event.relative.x * 0.0032
 		pitch = clamp(pitch + event.relative.y * 0.003, -0.15, 1.1)
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_E:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_F2:
+			_cycle_quality()
+			return
+		if event.keycode == KEY_F3:
+			show_fps = not show_fps
+			_save_settings()
+			if fps_label:
+				fps_label.visible = show_fps
+			return
+	if event.is_action_pressed("ui_cancel") and started:
+		_set_paused(not paused)
+		return
+	if paused or not started:
+		return
+	if event.is_action_pressed("companion_follow"):
+		_set_companion("follow")
+		return
+	if event.is_action_pressed("companion_stay"):
+		_set_companion("stay")
+		return
+	if event.is_action_pressed("companion_call"):
+		_call_dragon()
+		return
+	if event.is_action_pressed("interact") and _interact_prompt() == "":
 		if dragon == null:
 			var e := _nearest_egg()
 			if not e.is_empty():
 				_hatch(e)
-		elif not riding and wild_dragon and not wild_tamed and knight.position.distance_to(wild_dragon.position) < 14.0:
-			feed_count += 1
-			if feed_count >= 3:
-				wild_tamed = true
-				toast.text = "🐉 Wild dragon tamed! It trusts you now."
-			else:
-				toast.text = "Fed the wild dragon (%d/3) — it is warming to you..." % feed_count
 		elif not riding and knight.position.distance_to(dragon.position) < 11.0:
 			riding = true
 			landing = false
@@ -945,21 +906,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_sit_pose()
 			toast.text = "W forward · Space up · Shift down · E land/dismount"
 		elif riding:
-			if dragon.position.y > 0.6:
+			var ground_y := _terrain_h(dragon.position.x, dragon.position.z) + 0.2
+			if dragon.position.y > ground_y + 0.4:
 				landing = true
 				toast.text = "Landing..."
 			else:
-				riding = false
-				_play(dragon_anim, "idle")
-				_reset_pose()
-				knight_state = "Idle"
-				_play(knight_anim, "Idle")
-				knight.position = dragon.position + Vector3(cos(yaw), 0, -sin(yaw)) * 4.5 + Vector3(0, 1, 0)
-				toast.text = "Dismounted — press E near your dragon to mount"
-	if event.is_action_pressed("ui_cancel"):
-		mouse_captured = not mouse_captured
-		_build_ui()
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if mouse_captured else Input.MOUSE_MODE_VISIBLE
+				_dismount()
 
 # --- Animals: wander / flee / breath damage / XP levelling ---
 # Breath stays non-destructive to trees/buildings; only animals take damage.
@@ -1102,7 +1054,7 @@ func _update_animals(delta: float, firing: bool) -> void:
 		if firing and dragon:
 			var origin: Vector3 = dragon.position + Vector3(0, 3.0, 0) + fwd * 6.0
 			var to_a: Vector3 = root.position + Vector3(0, 1.5, 0) - origin
-			var aim := (fwd + Vector3.DOWN * 0.38).normalized()
+			var aim := (fwd + Vector3.DOWN * clampf(pitch + 0.15, -0.1, 1.1)).normalized()  # aim where the camera looks
 			if to_a.length() < 28.0 and to_a.length() > 0.1 and aim.dot(to_a.normalized()) > 0.84:
 				hit = true
 				var dps := 18.0 + 6.0 * float(dragon_level - 1)
@@ -1156,38 +1108,54 @@ func _update_animals(delta: float, firing: bool) -> void:
 		model.position.y = float(a.lift) + (absf(sin(animal_t * (7.0 if speed > 3.0 else 3.5) + float(a.phase))) * 0.16 if speed > 0.0 else 0.0)
 
 
+func _place_camera(target: Vector3, offset: Vector3) -> void:
+	# Chase camera with a raycast so it pulls in instead of clipping scenery.
+	camera_rig.position = Vector3.ZERO
+	var desired := target + offset
+	var query := PhysicsRayQueryParameters3D.create(target, desired)
+	var exclude: Array[RID] = []
+	if knight:
+		exclude.append(knight.get_rid())
+	query.exclude = exclude
+	# Direct space state is only accessible during physics processing;
+	# _ready() (title-screen camera) skips the collision ray.
+	var hit := {}
+	if Engine.is_in_physics_frame():
+		hit = get_world_3d().direct_space_state.intersect_ray(query)
+	var pos := desired
+	if not hit.is_empty():
+		pos = target + (hit.position - target) * 0.92
+		if pos.distance_to(target) < 2.0:
+			pos = target + offset.normalized() * 2.0
+	camera.global_position = pos
+	camera.look_at(target)
+
 func _physics_process(delta: float) -> void:
-	var firing: bool = riding and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	if paused:
+		return
+	if show_fps and fps_label:
+		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+	var want_fire: bool = riding and Input.is_action_pressed("breath")
+	if breath_overheated and breath_heat <= 0.3:
+		breath_overheated = false
+	var firing: bool = want_fire and not breath_overheated
+	if firing:
+		breath_heat = minf(breath_heat + delta / 4.0, 1.0)  # ~4s of continuous breath
+		if breath_heat >= 1.0:
+			breath_overheated = true
+			firing = false
+			toast.text = "Breath overheated — let it cool"
+	else:
+		breath_heat = maxf(breath_heat - delta / 2.5, 0.0)
+	if heat_bar:
+		heat_bar.value = breath_heat * 100.0
 	for layer in breath_layers:
 		layer.emitting = firing
 	if breath_light:
 		breath_light.light_energy = randf_range(1.4, 2.0) if firing else 0.0
 	_update_animals(delta, firing)
-	if firing and wild_dragon and wild_hp > 0.0:
-		var to_wild: Vector3 = wild_dragon.position + Vector3(0, 3, 0) - dragon.position
-		var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
-		if to_wild.length() < 38.0 and fwd.dot(to_wild.normalized()) > 0.82:
-			wild_hp = maxf(wild_hp - 22.0 * delta, 0.0)
-			wild_label.text = "Wild Dragon  HP %d" % int(wild_hp)
-			if wild_hp <= 0.0:
-				wild_label.text = "Wild Dragon defeated!"
-				toast.text = "🐉 Wild dragon defeated!"
-				wild_dragon.rotation.z = 1.35
-	if wild_dragon and wild_hp > 0.0 and dragon:
-		var dist: float = wild_dragon.position.distance_to(dragon.position)
-		wild_breath_t += delta
-		var attacking: bool = dist < 48.0 and fmod(wild_breath_t, 4.0) < 1.6
-		wild_breath.emitting = attacking
-		if dist < 48.0 and dist > 2.0:
-			wild_dragon.look_at(Vector3(dragon.position.x, wild_dragon.position.y, dragon.position.z), Vector3.UP)
-			wild_dragon.rotate_y(PI)
-		if attacking and dist < 40.0:
-			player_hp = maxf(player_hp - 4.0 * delta, 0.0)
-			hp_label.text = "❤ HP %d" % int(player_hp)
-			if player_hp <= 0.0:
-				player_hp = 100.0
-				hp_label.text = "❤ HP 100"
-				toast.text = "You were defeated — HP restored for testing"
+	_update_slice(delta, firing)
+	_update_companion(delta)
 	if saddle and dragon_skel and seat_bone >= 0:
 		var bt: Transform3D = dragon_skel.global_transform * dragon_skel.get_bone_global_pose(seat_bone)
 		var fwd := Vector3(-sin(dragon.rotation.y), 0, -cos(dragon.rotation.y))
@@ -1196,27 +1164,26 @@ func _physics_process(delta: float) -> void:
 	if riding and dragon:
 		_fly(delta)
 		return
-	if dragon == null:
+	var interact_text := _interact_prompt()
+	if interact_text != "":
+		prompt.text = interact_text
+	elif dragon == null:
 		var e := _nearest_egg()
 		prompt.text = ("Press E to hatch the " + egg_names[e.type]) if not e.is_empty() else ""
 	elif knight.position.distance_to(dragon.position) < 11.0:
-		prompt.text = "Press E to mount"
+		prompt.text = "Press E to mount · 1 Follow · 2 Stay · 3 Call"
 	else:
 		prompt.text = ""
-	var drive := Input.get_axis("ui_down", "ui_up")
-	if Input.is_key_pressed(KEY_W): drive += 1.0
-	if Input.is_key_pressed(KEY_S): drive -= 1.0
-	var turn := 0.0
-	if Input.is_key_pressed(KEY_A): turn += 1.0
-	if Input.is_key_pressed(KEY_D): turn -= 1.0
+	var drive := Input.get_axis("move_back", "move_forward")
+	var turn := Input.get_axis("turn_right", "turn_left")
 	yaw += turn * delta * 2.2
-	var run := 13.0 if Input.is_key_pressed(KEY_SHIFT) else 7.0
+	var run := 13.0 if Input.is_action_pressed("run_descend") else 7.0
 	var forward := Vector3(-sin(yaw), 0, -cos(yaw))
 	knight.velocity.x = forward.x * drive * run
 	knight.velocity.z = forward.z * drive * run
 	if knight.is_on_floor() or knight.position.y <= _terrain_h(knight.position.x, knight.position.z) + 0.35:
 		velocity_y = 0.0
-		if Input.is_key_pressed(KEY_SPACE):
+		if Input.is_action_pressed("jump_ascend"):
 			velocity_y = 13.0
 	else:
 		velocity_y -= 26.0 * delta
@@ -1233,55 +1200,37 @@ func _physics_process(delta: float) -> void:
 			knight.position = dragon.position + dd.normalized() * 4.0 + Vector3(0, knight.position.y - dragon.position.y, 0)
 	var want := "Idle"
 	if abs(drive) > 0.1:
-		want = "Run" if Input.is_key_pressed(KEY_SHIFT) else "Walk"
+		want = "Run" if Input.is_action_pressed("run_descend") else "Walk"
 	if want != knight_state:
 		knight_state = want
 		_play(knight_anim, want)
 	# Keep the knight on the island
 	var flat := Vector2(knight.position.x, knight.position.z)
-	var flat2 := Vector2(knight.position.x - ISLE2.x, knight.position.z - ISLE2.z)
-	if flat.length() > ISLAND_RADIUS * 0.96 and flat2.length() > ISLE2_R * 0.96:
-		if flat.length() < flat2.length():
-			flat = flat.normalized() * ISLAND_RADIUS * 0.96
-		else:
-			flat2 = flat2.normalized() * ISLE2_R * 0.96
-			flat = Vector2(ISLE2.x, ISLE2.z) + flat2
+	if flat.length() > ISLAND_RADIUS * 0.96:
+		flat = flat.normalized() * ISLAND_RADIUS * 0.96
 		knight.position.x = flat.x
 		knight.position.z = flat.y
 	# Chase camera
 	var back := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * 14.0
-	camera_rig.position = knight.position + Vector3(0, 4, 0)
-	camera.position = back + Vector3(0, 2, 0)
-	camera.look_at(knight.position + Vector3(0, 3.4, 0))
+	_place_camera(knight.position + Vector3(0, 3.4, 0), back + Vector3(0, 2, 0))
 
 
 func _fly(delta: float) -> void:
 	prompt.text = ""
 	if dragon_anim and not dragon_anim.current_animation.to_lower().contains("fly"):
 		_play(dragon_anim, "fly", 1.4)
-	var drive := 0.0
-	if Input.is_key_pressed(KEY_W): drive += 1.0
-	if Input.is_key_pressed(KEY_S): drive -= 1.0
-	if Input.is_key_pressed(KEY_A): yaw += delta * 1.8
-	if Input.is_key_pressed(KEY_D): yaw -= delta * 1.8
-	var lift := 0.0
-	if Input.is_key_pressed(KEY_SPACE): lift += 1.0
-	if Input.is_key_pressed(KEY_SHIFT): lift -= 1.0
+	var drive := Input.get_axis("move_back", "move_forward")
+	yaw += Input.get_axis("turn_right", "turn_left") * delta * 1.8
+	var lift := Input.get_axis("run_descend", "jump_ascend")
 	if landing:
-		dragon.position.y = maxf(dragon.position.y - 18.0 * delta, 0.2)
-		if dragon.position.y <= 0.21:
-			landing = false
-			riding = false
-			_play(dragon_anim, "idle")
-			_reset_pose()
-			knight_state = "Idle"
-			_play(knight_anim, "Idle")
-			knight.position = dragon.position + Vector3(cos(yaw), 0, -sin(yaw)) * 4.5 + Vector3(0, 1, 0)
-			toast.text = "Dismounted — press E near your dragon to mount"
+		var ground_y := _terrain_h(dragon.position.x, dragon.position.z) + 0.2
+		dragon.position.y = maxf(dragon.position.y - 18.0 * delta, ground_y)
+		if dragon.position.y <= ground_y + 0.01:
+			_dismount()
 			return
-	if Input.is_key_pressed(KEY_R) and roll_t < 0.0 and not landing:
+	if Input.is_action_pressed("roll") and roll_t < 0.0 and not landing:
 		roll_t = 0.0
-	var speed := 42.0 if Input.is_key_pressed(KEY_F) else 24.0
+	var speed := 42.0 if Input.is_action_pressed("boost") else 24.0
 	var forward := Vector3(-sin(yaw), 0, -cos(yaw))
 	if roll_t >= 0.0:
 		roll_t += delta / 0.9
@@ -1301,6 +1250,18 @@ func _fly(delta: float) -> void:
 	if not landing:
 		dragon.position.y = max(dragon.position.y + lift * 16.0 * delta, _terrain_h(dragon.position.x, dragon.position.z) + 0.2)
 	dragon.rotation.y = yaw
+	# Soft storm-wall boundary: you can circle the island, not leave the world.
+	var flat := Vector2(dragon.position.x, dragon.position.z)
+	var max_r := ISLAND_RADIUS + 45.0
+	if flat.length() > max_r:
+		flat = flat.normalized() * max_r
+		dragon.position.x = flat.x
+		dragon.position.z = flat.y
+		if not boundary_warned:
+			boundary_warned = true
+			toast.text = "The storm wall pushes you back — turn around"
+	elif flat.length() < ISLAND_RADIUS:
+		boundary_warned = false
 	for c in colliders:
 		if dragon.position.y < c.h:
 			var d: Vector3 = dragon.position - c.pos
@@ -1320,9 +1281,7 @@ func _fly(delta: float) -> void:
 	knight.rotation.y = yaw
 	knight.velocity = Vector3.ZERO
 	var back := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * 22.0
-	camera_rig.position = dragon.position + Vector3(0, 6, 0)
-	camera.position = back + Vector3(0, 3, 0)
-	camera.look_at(dragon.position + Vector3(0, 4.5, 0))
+	_place_camera(dragon.position + Vector3(0, 4.5, 0), back + Vector3(0, 3, 0))
 
 # Grass adapted from gameidea.org "3D Grass Shader with Distortion & Wind"
 # https://gameidea.org/2023/12/03/3d-grass-shader-with-distortion-wind/
@@ -1330,9 +1289,9 @@ func _build_grass_blades() -> void:
 	# Toon Grass (CC0) by Francisco Cidade - fcidade.itch.io/toon-grass-godot-shader-free
 	# Field follows camera; shader samples analytic terrain height, clears egg podiums.
 	var tg = load("res://grass/toon_grass.gd").new()
-	tg.radius = 155.0  # cover whole island/view, no bare far ground
-	tg.fade_width = 45.0  # long soft thinning, no visible grass edge
-	tg.spacing = 0.55  # denser  # wider spacing offsets bigger radius (perf)
+	tg.radius = [95.0, 130.0, 155.0][quality]  # Low/Medium/High grass reach
+	tg.fade_width = [30.0, 40.0, 45.0][quality]
+	tg.spacing = [0.85, 0.65, 0.55][quality]  # wider spacing = fewer blades
 	tg.segments = 3  # fewer tris/blade offsets ~196k blades
 	tg.taper = 0.65
 	grass_mat = load("res://grass/toon_grass_material.tres").duplicate()
@@ -1416,18 +1375,6 @@ func _tint_bush(node: Node) -> void:
 	for c in node.get_children():
 		_tint_bush(c)
 
-func _grey_rock(node: Node) -> void:
-	if node is MeshInstance3D:
-		var mi := node as MeshInstance3D
-		for si in mi.mesh.get_surface_count():
-			var m := mi.get_active_material(si)
-			if m is StandardMaterial3D:
-				var dup := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
-				dup.albedo_color = Color(0.85, 0.87, 0.88)  # light grey rock, BOTW cliffs
-				mi.set_surface_override_material(si, dup)
-	for c in node.get_children():
-		_grey_rock(c)
-
 func _build_distant_mountains() -> void:
 	# Huge hazy ground/sea disc: mountain bases and the island underside
 	# intersect it, so from high flight nothing floats / no bottom points show.
@@ -1476,3 +1423,555 @@ func _tint_mountain(node: Node) -> void:
 				mi.set_surface_override_material(i, dup)
 	for ch in node.get_children():
 		_tint_mountain(ch)
+
+# --- Sprint 3: slice systems (objectives, save, companion, turrets, menus) ---
+
+func _emissive_mat(color: Color, energy := 1.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.emission_enabled = true
+	m.emission = color
+	m.emission_energy_multiplier = energy
+	m.roughness = 0.4
+	return m
+
+func _make_button(text: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(320, 52)
+	b.add_theme_font_size_override("font_size", 26)
+	return b
+
+func _build_slice() -> void:
+	# Sky Anchor (repair on foot)
+	var anchor := Node3D.new()
+	anchor.position = Vector3(anchor_pos.x, _terrain_h(anchor_pos.x, anchor_pos.z), anchor_pos.z)
+	add_child(anchor)
+	_cylinder(anchor, 3.2, 1.2, Vector3(0, 0.6, 0), Color(0.45, 0.47, 0.5))
+	for i in 3:
+		var a := TAU * float(i) / 3.0
+		_box(anchor, Vector3(0.8, 5.5, 0.8), Vector3(cos(a) * 2.2, 2.75, sin(a) * 2.2), Color(0.4, 0.42, 0.46), -a)
+	var crystal := MeshInstance3D.new()
+	var cbox := BoxMesh.new()
+	cbox.size = Vector3(1.7, 2.6, 1.7)
+	anchor_crystal_mat = _emissive_mat(Color(0.35, 0.4, 0.45), 0.15)
+	cbox.material = anchor_crystal_mat
+	crystal.mesh = cbox
+	crystal.position = Vector3(0, 4.6, 0)
+	crystal.rotation_degrees = Vector3(0, 45, 0)
+	anchor.add_child(crystal)
+	anchor_light = OmniLight3D.new()
+	anchor_light.position = Vector3(0, 5.5, 0)
+	anchor_light.light_color = Color(0.4, 0.85, 1.0)
+	anchor_light.omni_range = 30.0
+	anchor_light.light_energy = 0.0
+	anchor.add_child(anchor_light)
+	anchor_beam = MeshInstance3D.new()
+	var beam_mesh := CylinderMesh.new()
+	beam_mesh.top_radius = 0.35
+	beam_mesh.bottom_radius = 0.6
+	beam_mesh.height = 42.0
+	var beam_mat := StandardMaterial3D.new()
+	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	beam_mat.albedo_color = Color(0.45, 0.9, 1.0, 0.28)
+	beam_mesh.material = beam_mat
+	anchor_beam.mesh = beam_mesh
+	anchor_beam.position = Vector3(0, 25, 0)
+	anchor_beam.visible = false
+	anchor.add_child(anchor_beam)
+	colliders.append({"pos": anchor_pos, "r": 3.4, "h": 6.0})
+	# Covenant restraint machine (disable on foot)
+	var machine := Node3D.new()
+	machine.position = Vector3(machine_pos.x, _terrain_h(machine_pos.x, machine_pos.z), machine_pos.z)
+	add_child(machine)
+	_box(machine, Vector3(7, 2, 7), Vector3(0, 1, 0), Color(0.22, 0.2, 0.24))
+	_box(machine, Vector3(4.5, 4.5, 4.5), Vector3(0, 4.2, 0), Color(0.3, 0.27, 0.33))
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_box(machine, Vector3(0.7, 8, 0.7), Vector3(sx * 3.4, 4, sz * 3.4), Color(0.18, 0.17, 0.2))
+	var mcrystal := MeshInstance3D.new()
+	var mbox := BoxMesh.new()
+	mbox.size = Vector3(1.5, 2.2, 1.5)
+	machine_crystal_mat = _emissive_mat(Color(1.0, 0.25, 0.18), 1.4)
+	mbox.material = machine_crystal_mat
+	mcrystal.mesh = mbox
+	mcrystal.position = Vector3(0, 7.6, 0)
+	mcrystal.rotation_degrees = Vector3(0, 45, 0)
+	machine.add_child(mcrystal)
+	colliders.append({"pos": machine_pos, "r": 4.6, "h": 8.0})
+	# Escape ring
+	ring_node = MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 8.0
+	torus.outer_radius = 9.0
+	torus.material = _emissive_mat(Color(0.45, 0.95, 1.0), 1.6)
+	ring_node.mesh = torus
+	ring_node.position = ring_pos
+	ring_node.rotation_degrees = Vector3(90, 0, 0)
+	add_child(ring_node)
+	# Covenant turrets
+	var turret_positions := [Vector3(70, 0, -60), Vector3(-75, 0, 35), Vector3(45, 0, 85)]
+	for i in turret_positions.size():
+		_build_turret(i, turret_positions[i])
+	# Objective marker
+	objective_marker = MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.8
+	sphere.height = 1.6
+	sphere.material = _emissive_mat(Color(1.0, 0.85, 0.25), 2.0)
+	objective_marker.mesh = sphere
+	objective_marker.visible = false
+	add_child(objective_marker)
+
+func _build_turret(id: int, pos: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(pos.x, _terrain_h(pos.x, pos.z), pos.z)
+	add_child(root)
+	_cylinder(root, 2.4, 3.2, Vector3(0, 1.6, 0), Color(0.25, 0.24, 0.28))
+	_box(root, Vector3(1.6, 2.2, 1.6), Vector3(0, 4.0, 0), Color(0.32, 0.3, 0.36))
+	var head := Node3D.new()
+	head.position = Vector3(0, 5.6, 0)
+	root.add_child(head)
+	_box(head, Vector3(2.6, 1.5, 3.4), Vector3.ZERO, Color(0.38, 0.34, 0.42))
+	var barrel := MeshInstance3D.new()
+	var bcyl := CylinderMesh.new()
+	bcyl.top_radius = 0.26
+	bcyl.bottom_radius = 0.34
+	bcyl.height = 3.4
+	bcyl.material = _mat(Color(0.15, 0.14, 0.17))
+	barrel.mesh = bcyl
+	barrel.position = Vector3(0, 0, -3.0)
+	barrel.rotation_degrees = Vector3(90, 0, 0)
+	head.add_child(barrel)
+	var core := MeshInstance3D.new()
+	var csphere := SphereMesh.new()
+	csphere.radius = 0.62
+	csphere.height = 1.24
+	var core_mat := _emissive_mat(Color(1.0, 0.3, 0.15), 1.2)
+	csphere.material = core_mat
+	core.mesh = csphere
+	core.position = Vector3(0, 1.05, 0)
+	head.add_child(core)
+	var label := Label3D.new()
+	label.text = "Turret HP 60"
+	label.font_size = 64
+	label.pixel_size = 0.01
+	label.position = Vector3(0, 8.2, 0)
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.modulate = Color(1, 0.6, 0.5)
+	label.outline_size = 8
+	root.add_child(label)
+	colliders.append({"pos": pos, "r": 3.0, "h": 7.0})
+	turrets.append({"id": id, "node": root, "head": head, "core_mat": core_mat,
+		"label": label, "hp": 60.0, "alive": true, "fire_t": 1.5 + float(id) * 0.7})
+
+func _build_title() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 10
+	add_child(layer)
+	title_overlay = ColorRect.new()
+	title_overlay.color = Color(0.02, 0.05, 0.1, 0.84)
+	title_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(title_overlay)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.position = Vector2(-260, -240)
+	box.size = Vector2(520, 480)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 16)
+	title_overlay.add_child(box)
+	var title := Label.new()
+	title.text = "RIFTWINGS"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 76)
+	title.add_theme_color_override("font_color", Color(0.75, 0.92, 1.0))
+	box.add_child(title)
+	var sub := Label.new()
+	sub.text = "The Broken Anchor — vertical slice"
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_size_override("font_size", 24)
+	box.add_child(sub)
+	var new_btn := _make_button("New Game")
+	new_btn.pressed.connect(_on_new_game)
+	box.add_child(new_btn)
+	continue_button = _make_button("Continue")
+	continue_button.disabled = not FileAccess.file_exists("user://save.json")
+	continue_button.pressed.connect(_on_continue)
+	box.add_child(continue_button)
+	var quit_btn := _make_button("Quit")
+	quit_btn.pressed.connect(_on_quit)
+	box.add_child(quit_btn)
+	var controls := Label.new()
+	controls.text = "WASD move · E interact/mount · LMB breath · 1/2/3 Veyra commands\nF2 quality · F3 FPS · Esc pause"
+	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	controls.add_theme_font_size_override("font_size", 18)
+	box.add_child(controls)
+
+func _on_new_game() -> void:
+	var dir := DirAccess.open("user://")
+	if dir and dir.file_exists("save.json"):
+		dir.remove("save.json")
+	_start_game()
+
+func _on_continue() -> void:
+	if _load_game():
+		_start_game()
+	else:
+		toast.text = "No save found — start a New Game"
+
+func _on_resume_pressed() -> void:
+	_set_paused(false)
+
+func _on_save_pressed() -> void:
+	_save_game()
+	toast.text = "Saved"
+
+func _on_quit() -> void:
+	if started:
+		_save_game()
+	get_tree().quit()
+
+func _start_game() -> void:
+	started = true
+	title_overlay.visible = false
+	paused = false
+	get_tree().paused = false
+	mouse_captured = true
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_update_objective_hud()
+	_update_hp_hud()
+	toast.text = OBJECTIVES[objective_index] if objective_index < OBJECTIVES.size() else "Free roam"
+
+func _update_hp_hud() -> void:
+	if hp_label:
+		hp_label.text = "Skykeeper HP %d    Veyra HP %d" % [maxi(int(ceil(player_hp)), 0), maxi(int(ceil(dragon_hp)), 0)]
+
+func _damage(amount: float, to_dragon: bool) -> void:
+	if to_dragon and dragon:
+		dragon_hp = maxf(dragon_hp - amount, 0.0)
+	else:
+		player_hp = maxf(player_hp - amount, 0.0)
+	_update_hp_hud()
+	if player_hp <= 0.0 or dragon_hp <= 0.0:
+		_respawn()
+
+func _respawn() -> void:
+	toast.text = "You fall back to the last checkpoint..."
+	player_hp = 100.0
+	dragon_hp = 100.0
+	breath_heat = 0.0
+	breath_overheated = false
+	riding = false
+	landing = false
+	_reset_pose()
+	knight_state = "Idle"
+	_play(knight_anim, "Idle")
+	knight.position = checkpoint
+	velocity_y = 0.0
+	if dragon:
+		_play(dragon_anim, "idle")
+		dragon.position = checkpoint + Vector3(9, 0, 0)
+		dragon.position.y = _terrain_h(dragon.position.x, dragon.position.z) + 0.2
+		companion_mode = "stay"
+	_update_hp_hud()
+
+func _objective_target() -> Vector3:
+	match objective_index:
+		0:
+			return anchor_pos + Vector3(0, 8, 0)
+		1:
+			var e := _nearest_egg()
+			return (e.pos + Vector3(0, 8, 0)) if not e.is_empty() else Vector3(0, 9, 0)
+		2:
+			return dragon.position + Vector3(0, 8, 0) if dragon else Vector3(0, 9, 0)
+		3:
+			for t in turrets:
+				if t.alive:
+					return (t.node as Node3D).position + Vector3(0, 10, 0)
+			return machine_pos + Vector3(0, 10, 0)
+		4:
+			return machine_pos + Vector3(0, 11, 0)
+		5:
+			return ring_pos
+	return Vector3.ZERO
+
+func _update_objective_hud() -> void:
+	if objective_label:
+		objective_label.text = ("Objective: " + OBJECTIVES[objective_index]) if objective_index < OBJECTIVES.size() else "Slice complete — free roam (Esc > Save/Quit)"
+
+func _advance_objective() -> void:
+	objective_index += 1
+	var ground := dragon.position if (riding and dragon) else knight.position
+	checkpoint = Vector3(ground.x, _terrain_h(ground.x, ground.z) + 1.2, ground.z)
+	if objective_index >= OBJECTIVES.size():
+		toast.text = "SLICE COMPLETE — you and Veyra escaped the Covenant!"
+	else:
+		toast.text = "Objective complete! Next: " + OBJECTIVES[objective_index]
+	_update_objective_hud()
+	_save_game()
+
+func _objective_done() -> bool:
+	match objective_index:
+		0:
+			return anchor_repaired
+		1:
+			return dragon != null
+		2:
+			return riding and dragon != null and dragon.position.y > _terrain_h(dragon.position.x, dragon.position.z) + 18.0
+		3:
+			for t in turrets:
+				if t.alive:
+					return false
+			return true
+		4:
+			return machine_disabled
+		5:
+			return riding and dragon != null and dragon.position.distance_to(ring_pos) < 12.0
+	return false
+
+func _interact_prompt() -> String:
+	if riding:
+		return ""
+	if not anchor_repaired and knight.position.distance_to(anchor_pos) < 9.0:
+		return "Hold E to repair the Sky Anchor (%d%%)" % int(anchor_progress * 100.0)
+	if not machine_disabled and knight.position.distance_to(machine_pos) < 10.0:
+		return "Hold E to disable the restraint machine (%d%%)" % int(machine_progress * 100.0)
+	return ""
+
+func _apply_anchor_state() -> void:
+	if anchor_crystal_mat:
+		anchor_crystal_mat.albedo_color = Color(0.4, 0.9, 1.0)
+		anchor_crystal_mat.emission = Color(0.4, 0.9, 1.0)
+		anchor_crystal_mat.emission_energy_multiplier = 1.8
+	if anchor_light:
+		anchor_light.light_energy = 1.6
+	if anchor_beam:
+		anchor_beam.visible = true
+
+func _apply_machine_state() -> void:
+	if machine_crystal_mat:
+		machine_crystal_mat.albedo_color = Color(0.3, 0.3, 0.32)
+		machine_crystal_mat.emission = Color(0.3, 0.3, 0.32)
+		machine_crystal_mat.emission_energy_multiplier = 0.05
+
+func _set_companion(mode: String) -> void:
+	if dragon == null:
+		toast.text = "Hatch your dragon first"
+		return
+	companion_mode = mode
+	toast.text = {"follow": "Veyra: Follow", "stay": "Veyra: Stay", "call": "Veyra: Coming to you"}[mode]
+
+func _call_dragon() -> void:
+	if dragon == null:
+		toast.text = "Hatch your dragon first"
+		return
+	if riding:
+		return
+	var side := Vector3(cos(yaw), 0, -sin(yaw)) * 9.0
+	call_target = knight.position + side
+	var flat := Vector2(call_target.x, call_target.z)
+	if flat.length() > ISLAND_RADIUS * 0.92:
+		flat = flat.normalized() * ISLAND_RADIUS * 0.92
+		call_target.x = flat.x
+		call_target.z = flat.y
+	call_target.y = _terrain_h(call_target.x, call_target.z) + 0.2
+	_set_companion("call")
+
+func _update_companion(delta: float) -> void:
+	if dragon == null or riding:
+		return
+	if companion_mode == "stay":
+		var ground_y := _terrain_h(dragon.position.x, dragon.position.z) + 0.2
+		if dragon.position.y > ground_y + 0.05:
+			dragon.position.y = maxf(dragon.position.y - 10.0 * delta, ground_y)
+		return
+	var target := knight.position if companion_mode == "follow" else call_target
+	var to_target: Vector3 = target - dragon.position
+	to_target.y = 0
+	var dist := to_target.length()
+	var stop_dist := 11.0 if companion_mode == "follow" else 1.5
+	if dist <= stop_dist:
+		if companion_mode == "call":
+			companion_mode = "stay"
+			toast.text = "Veyra has landed beside you"
+			_play(dragon_anim, "idle")
+		return
+	var dir := to_target.normalized()
+	var speed := clampf(dist * 1.1, 9.0, 30.0) if companion_mode == "follow" else 34.0
+	dragon.position += dir * speed * delta
+	var desired_y: float
+	if companion_mode == "call" and dist > 18.0:
+		desired_y = maxf(_terrain_h(dragon.position.x, dragon.position.z) + 10.0, call_target.y + 8.0)
+	elif companion_mode == "follow" and dist > 32.0:
+		desired_y = _terrain_h(dragon.position.x, dragon.position.z) + 9.0
+	else:
+		desired_y = _terrain_h(dragon.position.x, dragon.position.z) + 0.2
+	dragon.position.y = lerpf(dragon.position.y, desired_y, clampf(delta * 2.2, 0.0, 1.0))
+	dragon.rotation.y = lerp_angle(dragon.rotation.y, atan2(-dir.x, -dir.z), clampf(delta * 4.0, 0.0, 1.0))
+	if dragon_anim and not dragon_anim.current_animation.to_lower().contains("fly"):
+		_play(dragon_anim, "fly", 1.2)
+
+func _spawn_projectile(from: Vector3, target: Vector3) -> void:
+	var node := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.38
+	sphere.height = 0.76
+	sphere.material = _emissive_mat(Color(1.0, 0.45, 0.15), 2.4)
+	node.mesh = sphere
+	node.position = from
+	add_child(node)
+	var vel := (target - from).normalized() * 38.0
+	projectiles.append({"node": node, "vel": vel, "life": 4.0})
+
+func _update_turrets(delta: float, firing: bool) -> void:
+	var target_pos := (dragon.position + Vector3(0, 3, 0)) if (riding and dragon) else (knight.position + Vector3(0, 2, 0))
+	for t in turrets:
+		if not t.alive:
+			continue
+		var root: Node3D = t.node
+		var head: Node3D = t.head
+		# Breath damage (same cone rules as animals)
+		if firing and dragon:
+			var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
+			var origin: Vector3 = dragon.position + Vector3(0, 3.0, 0) + fwd * 6.0
+			var to_t: Vector3 = root.position + Vector3(0, 5, 0) - origin
+			var aim := (fwd + Vector3.DOWN * clampf(pitch + 0.15, -0.1, 1.1)).normalized()
+			if to_t.length() < 32.0 and to_t.length() > 0.1 and aim.dot(to_t.normalized()) > 0.82:
+				t.hp = float(t.hp) - (22.0 + 6.0 * float(dragon_level - 1)) * delta
+				(t.label as Label3D).text = "Turret HP %d" % maxi(int(ceil(float(t.hp))), 0)
+				if float(t.hp) <= 0.0:
+					t.alive = false
+					root.rotation.z = 0.55
+					(t.label as Label3D).text = "DESTROYED"
+					(t.core_mat as StandardMaterial3D).emission_energy_multiplier = 0.05
+					toast.text = "Turret destroyed!"
+					_save_game()
+					continue
+		var dist := root.position.distance_to(target_pos)
+		if dist < 80.0:
+			head.look_at(target_pos, Vector3.UP)
+			t.fire_t = float(t.fire_t) - delta
+			# Telegraph: core flares in the last 0.6s before firing
+			(t.core_mat as StandardMaterial3D).emission_energy_multiplier = 3.2 if float(t.fire_t) < 0.6 else 1.2
+			if float(t.fire_t) <= 0.0:
+				t.fire_t = 2.4
+				_spawn_projectile(head.global_position + Vector3(0, 0.4, 0), target_pos)
+	# Projectiles
+	for i in range(projectiles.size() - 1, -1, -1):
+		var p: Dictionary = projectiles[i]
+		var node: MeshInstance3D = p.node
+		node.position += (p.vel as Vector3) * delta
+		p.life = float(p.life) - delta
+		var hit := false
+		if riding and dragon and node.position.distance_to(dragon.position + Vector3(0, 3, 0)) < 4.6:
+			_damage(9.0, true)
+			hit = true
+		elif not riding and node.position.distance_to(knight.position + Vector3(0, 2, 0)) < 2.4:
+			_damage(9.0, false)
+			hit = true
+		if hit or float(p.life) <= 0.0 or node.position.y < _terrain_h(node.position.x, node.position.z):
+			node.queue_free()
+			projectiles.remove_at(i)
+
+func _update_slice(delta: float, firing: bool) -> void:
+	# Hold-E interactables
+	if not riding and Input.is_action_pressed("interact"):
+		if not anchor_repaired and knight.position.distance_to(anchor_pos) < 9.0:
+			anchor_progress = minf(anchor_progress + delta / 3.0, 1.0)
+			if anchor_progress >= 1.0:
+				anchor_repaired = true
+				_apply_anchor_state()
+				toast.text = "Sky Anchor repaired — the route hums with stormlight"
+				_save_game()
+		elif not machine_disabled and knight.position.distance_to(machine_pos) < 10.0:
+			machine_progress = minf(machine_progress + delta / 3.0, 1.0)
+			if machine_progress >= 1.0:
+				machine_disabled = true
+				_apply_machine_state()
+				toast.text = "Restraint machine disabled — the way is open"
+				_save_game()
+	_update_turrets(delta, firing)
+	if ring_node:
+		ring_node.rotation.z += delta * 0.4
+	while objective_index < OBJECTIVES.size() and _objective_done():
+		_advance_objective()
+	if objective_marker:
+		objective_marker.visible = objective_index < OBJECTIVES.size()
+		if objective_marker.visible:
+			objective_marker.position = _objective_target() + Vector3(0, sin(Time.get_ticks_msec() * 0.004) * 0.8, 0)
+			var pulse := 1.0 + 0.25 * sin(Time.get_ticks_msec() * 0.006)
+			objective_marker.scale = Vector3.ONE * pulse
+
+func _vec_to_arr(v: Vector3) -> Array:
+	return [v.x, v.y, v.z]
+
+func _arr_to_vec(a: Variant, fallback: Vector3) -> Vector3:
+	if a is Array and a.size() == 3:
+		return Vector3(float(a[0]), float(a[1]), float(a[2]))
+	return fallback
+
+func _save_game() -> void:
+	if not started:
+		return
+	var destroyed: Array = []
+	for t in turrets:
+		if not t.alive:
+			destroyed.append(int(t.id))
+	var data := {
+		"version": 1,
+		"objective_index": objective_index,
+		"dragon_type": dragon_type,
+		"dragon_level": dragon_level,
+		"dragon_xp": dragon_xp,
+		"anchor_repaired": anchor_repaired,
+		"machine_disabled": machine_disabled,
+		"turrets_destroyed": destroyed,
+		"checkpoint": _vec_to_arr(checkpoint),
+		"knight_pos": _vec_to_arr(knight.position),
+		"dragon_pos": _vec_to_arr(dragon.position) if dragon else [],
+	}
+	var file := FileAccess.open("user://save.json", FileAccess.WRITE)
+	if file:
+		file.store_string(JSON.stringify(data))
+
+func _load_game() -> bool:
+	if not FileAccess.file_exists("user://save.json"):
+		return false
+	var file := FileAccess.open("user://save.json", FileAccess.READ)
+	if file == null:
+		return false
+	var data: Variant = JSON.parse_string(file.get_as_text())
+	if not (data is Dictionary):
+		return false
+	objective_index = clampi(int(data.get("objective_index", 0)), 0, OBJECTIVES.size())
+	dragon_level = maxi(int(data.get("dragon_level", 1)), 1)
+	dragon_xp = clampi(int(data.get("dragon_xp", 0)), 0, 49)
+	anchor_repaired = bool(data.get("anchor_repaired", false))
+	anchor_progress = 1.0 if anchor_repaired else 0.0
+	if anchor_repaired:
+		_apply_anchor_state()
+	machine_disabled = bool(data.get("machine_disabled", false))
+	machine_progress = 1.0 if machine_disabled else 0.0
+	if machine_disabled:
+		_apply_machine_state()
+	var destroyed: Array = data.get("turrets_destroyed", [])
+	for t in turrets:
+		if destroyed.has(int(t.id)) or destroyed.has(float(t.id)):
+			t.alive = false
+			t.hp = 0.0
+			(t.node as Node3D).rotation.z = 0.55
+			(t.label as Label3D).text = "DESTROYED"
+			(t.core_mat as StandardMaterial3D).emission_energy_multiplier = 0.05
+	checkpoint = _arr_to_vec(data.get("checkpoint"), checkpoint)
+	knight.position = _arr_to_vec(data.get("knight_pos"), checkpoint)
+	var saved_type := int(data.get("dragon_type", -1))
+	if saved_type >= 0 and dragon == null:
+		for egg in eggs:
+			egg.node.visible = false
+		_spawn_dragon(saved_type, _arr_to_vec(data.get("dragon_pos"), checkpoint + Vector3(9, 0.2, 0)))
+	_apply_dragon_level()
+	_update_xp_hud()
+	_update_objective_hud()
+	_update_hp_hud()
+	return true
