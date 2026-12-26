@@ -72,7 +72,10 @@ damages animals and turrets, not trees or scenery.
 ```
 project.godot   Godot 4.8, Forward+, 1920x1080, InputMap actions
 main.tscn       Root scene: one Node3D with main.gd attached
-main.gd         The whole prototype for now (~1,970 lines); Sprint 2 splits it
+main.gd         Bootstrap + all shared state (149 lines); behaviour lives in scripts/
+scripts/        world.gd (sky/terrain/island/grass), player.gd (knight/input/camera),
+                dragon.gd (eggs/flight/breath/companion), wildlife.gd (animals/XP),
+                ui.gd (HUD/menus/settings), game.gd (objectives/turrets/save)
 grass/          Toon grass shader + MultiMesh grass (CC0, see grass/LICENSE.txt)
 models/         GLB models + textures (dragon, rider, eggs, animals, scatter)
 textures/       Terrain textures
@@ -81,7 +84,10 @@ docs/           GDD_LITE.md, RIFTWINGS_FIX_PLAN.md, ASSET_AUDIT.md,
                 archive_dormant_code.md (removed village/second-island code)
 ```
 
-Key things before editing `main.gd`:
+Key things before editing the code:
+- All shared state lives in `main.gd`; each `scripts/*.gd` module is a
+  RefCounted with a `g` back-reference to main, so state is `g.knight`,
+  cross-module calls are `g.world._terrain_h(...)` etc.
 - Terrain height `_terrain_h(x, z)` is duplicated analytically in
   `grass/toon_grass.gdshader` so grass sits on the hills. **Change both.**
 - World placement is seeded (`seed(20261227)` in `_ready`): same island
@@ -93,8 +99,8 @@ Key things before editing `main.gd`:
 
 ## Contributing
 1. Work on `develop` (or a branch off it: `your-name/short-feature-name`).
-2. One feature/fix per branch; most code still lives in `main.gd`, so small
-   branches merge cleanly.
+2. One feature/fix per branch; code is split by system under `scripts/`,
+   so small branches merge cleanly.
 3. Test with **F5** before pushing. Note FPS (F3) in the PR if you touched
    grass, shadows, fog or scatter counts.
 4. Never commit `.godot/`. Do commit `export_presets.cfg` once created.

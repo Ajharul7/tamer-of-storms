@@ -31,7 +31,9 @@ systems: objective chain with marker, checkpoint + local save/Continue,
 Skykeeper/Veyra health and respawn, companion Follow/Stay/Call, Covenant
 turrets that shoot back, hold-E anchor repair and machine disable, escape
 ring, title and pause menus. Sprint 4 turns this arena chain into the
-polished 15–20 minute mission; Sprint 2 (splitting main.gd) is still owed.
+polished 15–20 minute mission. Sprint 2 split main.gd (149-line bootstrap
++ shared state) into scripts/ modules: world, player, dragon, wildlife,
+ui, game.
 
 ## Vertical slice target: "The Broken Anchor (lite)", 15–20 min
 Repair the anchor on foot → free Veyra → fly the cliff route → destroy

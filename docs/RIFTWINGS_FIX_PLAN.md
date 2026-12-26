@@ -51,25 +51,28 @@ Goal: the prototype is correct and measurable before we build missions on it.
 Exit: 10-minute free-flight session with no HUD duplication, no landing inside hills,
 no flying off the world, FPS visible and recorded on the MacBook Air.
 
-## Sprint 2 — Split main.gd
+## Sprint 2 — Split main.gd (done 27 Dec 2026, after Sprint 3; needs F5 test)
 Goal: parallel work and mission systems become possible. No behaviour change.
+Done as flat modules (not the nested layout originally sketched): all shared
+state stays in main.gd (149 lines: bootstrap, _ready/_physics_process/
+_unhandled_input orchestration); each module is a RefCounted with an untyped
+`g` back-reference to main.
 ```
-scripts/
-  main.gd            bootstrap only
-  world/terrain.gd, sky.gd, scatter.gd (trees/rocks/bushes/grass/clumps)
-  player/player_controller.gd
-  dragon/dragon_controller.gd (flight), breath.gd, companion.gd
-  wildlife/animals.gd
-  ui/hud.gd, pause_menu.gd
-  game/game_state.gd (save/load, checkpoints), objectives.gd
-  enemies/turret.gd, scout.gd
+main.gd            bootstrap + shared state
+scripts/world.gd   sky, terrain, island, grass, mountains, model placement
+scripts/player.gd  knight, poses, input, on-foot movement, chase camera
+scripts/dragon.gd  eggs/hatching, flight, breath, saddle, companion commands
+scripts/wildlife.gd animals, XP/levelling
+scripts/ui.gd      HUD, title/pause menus, settings/quality
+scripts/game.gd    objectives, turrets, anchor/machine, health, save/load
 ```
-- [ ] Move code in small steps, run the game after each move
+- [x] Split with zero behaviour change (verified by de-prefix body equivalence)
 - [ ] Typed arrays/classes instead of untyped dictionaries for animals/eggs/colliders
 - [ ] One tint helper instead of ~8 copies; one dismount path; animation names as constants
-Exit: `main.gd` under ~200 lines; game plays identically; each system editable in isolation.
+Exit: `main.gd` under ~200 lines (149); game plays identically (F5 to confirm);
+each system editable in isolation.
 
-## Sprint 3 — Slice systems (done 27 Dec 2026 on develop, needs F5 test; Sprint 2 split skipped for now, still owed)
+## Sprint 3 — Slice systems (done 27 Dec 2026 on develop, needs F5 test)
 Goal: the mechanics RIFTWINGS needs, proven in the arena.
 - [x] Objective system: current objective text + marker, complete/fail, next objective
 - [x] Checkpoint + local save (user://save.json): position, dragon state, objective index, settings
