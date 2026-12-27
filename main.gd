@@ -13,6 +13,7 @@ var camera_rig: Node3D
 var camera: Camera3D
 var yaw := 0.0
 var pitch := 0.35
+var attack_msec := 0
 var step_timer := 0.0
 var flap_timer := 0.0
 var cam_yaw := 0.0  # free orbit camera (can swing to front, see faces)
@@ -71,12 +72,12 @@ const OBJECTIVES := [
 	"Mount Veyra and fly through the escape ring",
 ]
 var started := false
-var objective_index := 0
+var objective_index := 7
 var objective_label: Label
 var objective_marker: MeshInstance3D
 var player_hp := 100.0
 var dragon_hp := 100.0
-var checkpoint := Vector3(0, 3.2, 98)
+var checkpoint := Vector3(0, 2.1, 98)
 var restraints_off := [false, false, false]
 var restraint_progress := [0.0, 0.0, 0.0]
 var chapter_stage := 0  # 0 gate, 1 control entrance, 2 panel, 3 mechanisms, 4 enter chamber, 5 phase3 done
@@ -147,18 +148,20 @@ func _ready() -> void:
 	audio_mod._init_audio()
 	ui._load_settings()
 	world._build_sky()
-	world._build_distant_mountains()
+	# distant blue mountains removed
 	world._build_kit_grass()  # REEBOO grass wind kit; toon planes retired
-	world._build_clouds()
+	# clouds removed: flat discs looked wrong
 	world._build_island()
-	world._build_fortress()
-	world._build_control_and_underground()
-	world._build_fortress_dressing()
+	# removed in Terrain3D redesign: world._build_fortress()
+	# removed in Terrain3D redesign: world._build_control_and_underground()
+	# removed in Terrain3D redesign: world._build_fortress_dressing()
 	world._build_lake()
-	dragon_mod._build_eggs()
+	world._build_terrain3d()
+	world._build_new_fortress()
+	# eggs removed: Chapter 1 dragon is Veyra in chamber
 	player._build_knight()
 	world._build_storm()
-	game._build_slice()
+	# slice clutter removed: anchor/turrets/rings gone
 	ui._build_ui()
 	ui._build_title()
 	ui._update_objective_hud()
