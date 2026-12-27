@@ -23,17 +23,20 @@ Explore on foot → repair/disable machinery with the Resonance Gauntlet →
 mount Veyra → fly and fight → land → rescue/free dragons → upgrade
 Skykeeper, Veyra and bond → restore a Sky Anchor route → next region.
 
-## Current build (Sprint 3 systems in the prototype arena)
+## Current build (Sprint 4 vertical slice in the prototype arena)
 One grass island (future Shattered Cliffs), three elemental eggs as a
 placeholder for meeting Veyra, mount/fly/boost/barrel-roll, elemental breath
 with heat, ambient animals, XP/levelling placeholder — plus the Sprint 3
 systems: objective chain with marker, checkpoint + local save/Continue,
 Skykeeper/Veyra health and respawn, companion Follow/Stay/Call, Covenant
 turrets that shoot back, hold-E anchor repair and machine disable, escape
-ring, title and pause menus. Sprint 4 turns this arena chain into the
-polished 15–20 minute mission. Sprint 2 split main.gd (149-line bootstrap
-+ shared state) into scripts/ modules: world, player, dragon, wildlife,
-ui, game.
+ring, title and pause menus. Sprint 4 polished that chain into the
+mission: story subtitle beats, a 3-ring sky-route objective after takeoff,
+compass + distance in the objective HUD, a 90-second escape timer after
+the machine is disabled, fully procedural audio (synthesized SFX + ambient
+pad, no audio assets), and a slice-complete end screen with session time
+and Free Roam. Save format is v2 (v1 saves migrate). Code is split into
+scripts/ modules: world, player, dragon, wildlife, ui, game, audio.
 
 ## Vertical slice target: "The Broken Anchor (lite)", 15–20 min
 Repair the anchor on foot → free Veyra → fly the cliff route → destroy

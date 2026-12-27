@@ -6,9 +6,10 @@ ancient Sky Anchors; your dragon Veyra is your partner, not your mount.
 Repair the anchors, free captive dragons from the Covenant, and restore the
 sky routes — neither of you can do it alone.
 
-> Status: early prototype arena, actively developed. The current build is a
-> flight/breath sandbox on one island while the first story mission
-> ("The Broken Anchor") is built. See `docs/GDD_LITE.md` for the design and
+> Status: vertical slice playable end to end. Episode 1, "The Broken
+> Anchor", runs on one island: repair the Anchor, hatch Veyra, fly the sky
+> route, destroy the Covenant turrets, disable the restraint machine and
+> escape against the clock. See `docs/GDD_LITE.md` for the design and
 > `docs/RIFTWINGS_FIX_PLAN.md` for the roadmap.
 
 ## Getting started
@@ -55,15 +56,23 @@ All gameplay keys are InputMap actions in `project.godot`.
 ## How to play (vertical slice: The Broken Anchor)
 Title screen → **New Game** or **Continue** (progress auto-saves to
 `user://save.json` at each objective; Esc → Save also works). Follow the
-gold marker and the objective text at the top:
+gold marker and the objective text at the top — it also shows a compass
+arrow and distance to your target, and story subtitles play at the bottom:
 1. **Repair the Sky Anchor** — hold **E** beside it.
 2. **Hatch your dragon** from an egg (**E**), mount (**E**), take off (**Space**).
-3. **Destroy the 3 Covenant turrets** with breath (hold **LMB**, mind the
+3. **Fly the sky route** — through the 3 glowing rings in order (the next
+   one pulses gold).
+4. **Destroy the 3 Covenant turrets** with breath (hold **LMB**, mind the
    heat bar; their cores flare red just before they fire — keep moving).
-4. **Land and disable the restraint machine** — hold **E** beside it.
+5. **Land and disable the restraint machine** — hold **E** beside it.
    Use **1/2/3** to command Veyra: Follow / Stay / Call.
-5. **Fly through the escape ring** to finish the slice.
+6. **Escape!** You have **90 seconds** to mount and fly through the escape
+   ring. Running out of time sends you back to the checkpoint with the
+   timer reset — it is not a hard fail.
 
+Finishing shows the slice-complete screen (session time, Veyra's level)
+with Free Roam / Save & Quit. Sound is fully procedural — synthesized
+chimes, turret zaps, hits and a soft ambient pad, no audio files.
 If you or Veyra run out of HP you respawn at the last objective checkpoint.
 Animals can still be hunted for XP (+10 each, level every 50). Breath
 damages animals and turrets, not trees or scenery.
@@ -72,10 +81,11 @@ damages animals and turrets, not trees or scenery.
 ```
 project.godot   Godot 4.8, Forward+, 1920x1080, InputMap actions
 main.tscn       Root scene: one Node3D with main.gd attached
-main.gd         Bootstrap + all shared state (149 lines); behaviour lives in scripts/
+main.gd         Bootstrap + all shared state; behaviour lives in scripts/
 scripts/        world.gd (sky/terrain/island/grass), player.gd (knight/input/camera),
                 dragon.gd (eggs/flight/breath/companion), wildlife.gd (animals/XP),
-                ui.gd (HUD/menus/settings), game.gd (objectives/turrets/save)
+                ui.gd (HUD/dialogue/menus/settings), game.gd (objectives/rings/
+                turrets/timer/save), audio.gd (procedural synthesized sound)
 grass/          Toon grass shader + MultiMesh grass (CC0, see grass/LICENSE.txt)
 models/         GLB models + textures (dragon, rider, eggs, animals, scatter)
 textures/       Terrain textures

@@ -1,18 +1,22 @@
 extends Node3D
 ## RIFTWINGS — main scene bootstrap (PC + Mac first, Godot 4.8).
 ## All shared state lives here; behaviour is split into scripts/ modules
-## (world, player, dragon, wildlife, ui, game), each holding a `g`
+## (world, player, dragon, wildlife, ui, game, audio), each holding a `g`
 ## back-reference to this node. See docs/RIFTWINGS_FIX_PLAN.md.
 
-const ISLAND_RADIUS := 150.0
-const GRASS_BASE := Color(0.38, 0.76, 0.22)  # terrain = grass base: no seam
-const GRASS_TIP := Color(0.64, 0.92, 0.34)
+const ISLAND_RADIUS := 260.0
+const GRASS_BASE := Color(0.13, 0.24, 0.13)  # terrain = grass base: no seam
+const GRASS_TIP := Color(0.24, 0.38, 0.2)
 
 var knight: CharacterBody3D
 var camera_rig: Node3D
 var camera: Camera3D
 var yaw := 0.0
 var pitch := 0.35
+var step_timer := 0.0
+var flap_timer := 0.0
+var cam_yaw := 0.0  # free orbit camera (can swing to front, see faces)
+var cam_pitch := 0.35
 var velocity_y := 0.0
 var mouse_captured := false
 var eggs: Array = []
@@ -34,6 +38,9 @@ var seat_bone := -1
 var saddle: Node3D
 var knight_state := ""
 var grass_mat: ShaderMaterial
+var clouds: Array = []
+var wind_time := 0.0
+var wind_leaves: GPUParticles3D
 var animals: Array = []
 var animal_t := 0.0
 var dragon_level := 1
@@ -58,6 +65,7 @@ const OBJECTIVES := [
 	"Repair the Sky Anchor (follow the marker, hold E)",
 	"Hatch your dragon from an egg (E)",
 	"Mount Veyra and take off (E, then Space)",
+	"Fly the sky route through the glowing rings",
 	"Destroy the 3 Covenant turrets with breath (hold LMB)",
 	"Land and disable the restraint machine (hold E)",
 	"Mount Veyra and fly through the escape ring",
@@ -68,7 +76,22 @@ var objective_label: Label
 var objective_marker: MeshInstance3D
 var player_hp := 100.0
 var dragon_hp := 100.0
-var checkpoint := Vector3(0, 1.2, 24)
+var checkpoint := Vector3(0, 3.2, 98)
+var restraints_off := [false, false, false]
+var restraint_progress := [0.0, 0.0, 0.0]
+var chapter_stage := 0  # 0 gate, 1 control entrance, 2 panel, 3 mechanisms, 4 enter chamber, 5 phase3 done
+var panel_progress := 0.0
+var mechanisms_on := [false, false]
+var mechanism_progress := [0.0, 0.0]
+var passage_door: MeshInstance3D
+var chamber_door: MeshInstance3D
+var control_rings: Array = []
+var malfunction_t := -1.0
+var rain: GPUParticles3D
+var gate_open := false
+var gate_progress := 0.0
+var gate_door: MeshInstance3D
+var gate_pos := Vector3(0, 2, 60)
 var companion_mode := "stay"  # follow / stay / call (keys 1/2/3)
 var call_target := Vector3.ZERO
 var anchor_pos := Vector3(18, 0, 18)
@@ -88,6 +111,17 @@ var projectiles: Array = []
 var title_overlay: Control
 var pause_buttons: VBoxContainer
 var continue_button: Button
+# Sprint 4: route rings, escape timer, dialogue, end screen, session time
+var route_rings: Array = []
+var route_rings_done := 0
+var escape_time_left := -1.0  # -1 = timer not running
+var session_time := 0.0
+var dialogue_label: Label
+var dialogue_bg: ColorRect
+var dialogue_queue: Array = []
+var dialogue_t := 0.0
+var end_overlay: Control
+var end_stats_label: Label
 
 # Modules (scripts/*.gd). dragon_mod because `dragon` is the dragon node.
 var world
@@ -96,6 +130,7 @@ var dragon_mod
 var wildlife
 var ui
 var game
+var audio_mod
 
 func _ready() -> void:
 	seed(20261227)  # same island layout every run; bugs stay reproducible
@@ -106,18 +141,23 @@ func _ready() -> void:
 	wildlife = preload("res://scripts/wildlife.gd").new()
 	ui = preload("res://scripts/ui.gd").new()
 	game = preload("res://scripts/game.gd").new()
-	for module in [world, player, dragon_mod, wildlife, ui, game]:
+	audio_mod = preload("res://scripts/audio.gd").new()
+	for module in [world, player, dragon_mod, wildlife, ui, game, audio_mod]:
 		module.g = self
+	audio_mod._init_audio()
 	ui._load_settings()
 	world._build_sky()
 	world._build_distant_mountains()
-	world._build_grass_blades()
-	world._build_grass_clumps()
+	world._build_kit_grass()  # REEBOO grass wind kit; toon planes retired
 	world._build_clouds()
 	world._build_island()
+	world._build_fortress()
+	world._build_control_and_underground()
+	world._build_fortress_dressing()
+	world._build_lake()
 	dragon_mod._build_eggs()
 	player._build_knight()
-	wildlife._build_animals()
+	world._build_storm()
 	game._build_slice()
 	ui._build_ui()
 	ui._build_title()
@@ -136,10 +176,14 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	if paused:
 		return
+	if started:
+		session_time += delta
+		ui._update_dialogue(delta)
 	if show_fps and fps_label:
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+	world._update_wind(delta)
+	world._update_storm(delta)
 	var firing: bool = dragon_mod._update_breath(delta)
-	wildlife._update_animals(delta, firing)
 	game._update_slice(delta, firing)
 	dragon_mod._update_companion(delta)
 	dragon_mod._update_saddle()

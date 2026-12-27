@@ -85,13 +85,18 @@ Goal: the mechanics RIFTWINGS needs, proven in the arena.
 Exit: in the arena you can take damage, die, respawn, save, quit, continue, command Veyra,
 destroy a turret, and complete a 3-objective test chain.
 
-## Sprint 4 — Vertical slice mission: "The Broken Anchor (lite)", 15–20 min
-1. Arrive on foot; repair the failing Sky Anchor (interact puzzle) — learn movement/interact
-2. Anchor traps Veyra; free her — bond moment, learn mount
-3. Fly the cliff route (rings/gates optional) — learn steer/climb/boost/land
-4. Covenant turrets attack; destroy 3 — learn breath, heat, positioning
-5. Land outside the restraint machine; disable it on foot while Veyra waits (Stay/Call)
-6. Mount and escape through the storm gap — checkpoint, slice-complete screen
+## Sprint 4 — Vertical slice mission: "The Broken Anchor (lite)" (done 27 Dec 2026, needs F5 test)
+As built in the arena (7 objectives): repair the Sky Anchor (hold E) →
+hatch Veyra → mount + take off → fly 3 sky-route rings in order → destroy
+3 Covenant turrets → land and disable the restraint machine (hold E) →
+90-second escape through the ring (timeout = checkpoint respawn, timer
+reset). Plus: story subtitle dialogue beats, compass arrow + distance in
+the objective HUD, procedural audio module (synthesized SFX + ambient pad,
+no assets), slice-complete end screen (session time, Veyra level, Free
+Roam / Save & Quit), save v2 with v1 migration.
+- [ ] New-player test: finishes without developer help (Sprint 5 playtest)
+- [ ] Dedicated cliff-route terrain / Anchor-traps-Veyra set piece (arena
+      layout is still the prototype island; rings mark the route)
 Exit: a new player finishes without developer help; ground + dragon gameplay both required.
 
 ## Sprint 5 — Performance, exports, playtest
